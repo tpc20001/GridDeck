@@ -1,0 +1,55 @@
+name: build
+
+# 推到 main 就在 Windows 上編好 GridDeck，放到 Releases（版本號看 GridDeck.csproj 的 <Version>）
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-Xml -Path src/GridDeck/GridDeck.csproj -XPath "//Version").Node.InnerText
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/GridDeck/GridDeck.csproj -c Release -r win-x64 --self-contained true -o out/GridDeck
+          Copy-Item config.example.json out/GridDeck/
+          Copy-Item README.md out/GridDeck/
+          Compress-Archive -Path out/GridDeck -DestinationPath "GridDeck_V${{ steps.ver.outputs.version }}.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GridDeck_V${{ steps.ver.outputs.version }}
+          path: GridDeck_V${{ steps.ver.outputs.version }}.zip
+
+      - name: Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = "${{ steps.ver.outputs.version }}"
+          $tag = "v$v"
+          $zip = "GridDeck_V$v.zip"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zip --clobber
+          } else {
+            gh release create $tag $zip --title "GridDeck V$v" --notes "自動打包。下載 zip，解壓縮後執行 GridDeck.exe。"
+          }

@@ -1,0 +1,75 @@
+using System.IO;
+using System.Windows;
+using Microsoft.Web.WebView2.Core;
+
+namespace GridDeck;
+
+public partial class App : Application
+{
+    const string MutexName = "Local\\GridDeck_SingleInstance";
+    const string ActivateEventName = "Local\\GridDeck_Activate";
+    static Mutex _mutex;
+    static EventWaitHandle _activate;
+
+    static readonly Dictionary<string, Task<CoreWebView2Environment>> Envs = new(StringComparer.OrdinalIgnoreCase);
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        // 單一執行個體：重複點圖示只叫出已開的視窗
+        _mutex = new Mutex(true, MutexName, out bool first);
+        if (!first)
+        {
+            try { EventWaitHandle.OpenExisting(ActivateEventName).Set(); } catch { }
+            Shutdown();
+            return;
+        }
+        _activate = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+
+        base.OnStartup(e);
+        DispatcherUnhandledException += (_, ex) =>
+        {
+            Log.Write($"未處理的錯誤：{ex.Exception.GetType().Name} {ex.Exception.Message}");
+            ex.Handled = true;
+        };
+
+        ConfigStore.ResolveDir();
+        Log.Cleanup();
+        Log.Write("GridDeck 啟動 " + typeof(App).Assembly.GetName().Version);
+
+        var win = new MainWindow();
+        MainWindow = win;
+        win.Show();
+
+        var t = new Thread(() =>
+        {
+            while (true)
+            {
+                _activate.WaitOne();
+                Dispatcher.InvokeAsync(() => win.BringToFront());
+            }
+        }) { IsBackground = true };
+        t.Start();
+    }
+
+    /// 每個「身分」一個 WebView2 資料夾（cookie、登入、PIN 各自記住）。同一身分的格子共用同一個環境。
+    public static Task<CoreWebView2Environment> GetEnvironment(string profile, bool hardwareDecode)
+    {
+        if (!Envs.TryGetValue(profile, out var task))
+        {
+            var folder = Path.Combine(ConfigStore.ProfilesDir, SafeName(profile));
+            Directory.CreateDirectory(folder);
+            var args = hardwareDecode ? null : "--disable-accelerated-video-decode";
+            var opts = new CoreWebView2EnvironmentOptions(args);
+            task = CoreWebView2Environment.CreateAsync(null, folder, opts);
+            Envs[profile] = task;
+        }
+        return task;
+    }
+
+    public static string SafeName(string s)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        var r = new string((s ?? "default").Select(ch => bad.Contains(ch) ? '_' : ch).ToArray()).Trim();
+        return string.IsNullOrEmpty(r) ? "default" : r;
+    }
+}

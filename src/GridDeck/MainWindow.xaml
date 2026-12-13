@@ -1,0 +1,45 @@
+<Window x:Class="GridDeck.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="GridDeck" Width="1400" Height="860" MinWidth="320" MinHeight="240"
+        Background="#141414" FontFamily="Microsoft JhengHei UI" FontSize="12"
+        UseLayoutRounding="True" SnapsToDevicePixels="True">
+    <DockPanel x:Name="RootDock" LastChildFill="True">
+        <!-- 收起時只剩一條細線，滑鼠移上來才浮出 -->
+        <Border x:Name="BarStub" DockPanel.Dock="Top" Height="3" Background="#555" Visibility="Collapsed"
+                MouseEnter="BarStub_MouseEnter" ToolTip="主控列（滑鼠移上來）"/>
+        <Border x:Name="Bar" DockPanel.Dock="Top" Height="32" Padding="6,0" Background="#202020">
+            <DockPanel LastChildFill="False">
+                <StackPanel x:Name="BarLeft" Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <Button x:Name="BtnRefreshAll" Content="⟳ 全部重新整理" Click="BtnRefreshAll_Click"
+                            ToolTip="按住 Shift 點：強制重新整理（略過快取）"/>
+                    <TextBlock x:Name="LblLayout" Text="排法" VerticalAlignment="Center" Margin="12,0,4,0"/>
+                    <ComboBox x:Name="CmbLayout" Width="110" SelectionChanged="CmbLayout_SelectionChanged">
+                        <ComboBoxItem Tag="grid" Content="田字形"/>
+                        <ComboBoxItem Tag="columns" Content="直式並列"/>
+                        <ComboBoxItem Tag="rows" Content="橫式疊排"/>
+                        <ComboBoxItem Tag="single" Content="單格放大"/>
+                    </ComboBox>
+                    <ComboBox x:Name="CmbGrid" Width="92" Margin="4,0,0,0" SelectionChanged="CmbGrid_SelectionChanged"
+                              ToolTip="幾行幾列（只在田字形時有用；多的位置空著）"/>
+                    <TextBlock x:Name="LblGroup" Text="組別" VerticalAlignment="Center" Margin="12,0,4,0"/>
+                    <ComboBox x:Name="CmbGroup" Width="100" SelectionChanged="CmbGroup_SelectionChanged"/>
+                    <Button x:Name="BtnAddCell" Content="＋ 新增格子" Margin="12,0,0,0" Click="BtnAddCell_Click"
+                            ToolTip="加一格，填名稱和網址"/>
+                    <Button x:Name="BtnPauseAll" Content="⏸ 全部暫停影片" Margin="12,0,0,0" Click="BtnPauseAll_Click"/>
+                    <Button x:Name="BtnMuteAll" Content="🔇 全部靜音" Margin="6,0,0,0" Click="BtnMuteAll_Click"/>
+                </StackPanel>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <Button x:Name="BtnVault" Content="🔑 帳密管理" Margin="0,0,6,0" Click="BtnVault_Click"
+                            ToolTip="整理帳號、備用碼，輸出 Excel／TXT"/>
+                    <Button x:Name="BtnUpdate" Content="☁ 檢查更新" Margin="0,0,6,0" Click="BtnUpdate_Click"/>
+                    <Button x:Name="BtnFull" Content="⛶ 全螢幕" Click="BtnFull_Click" ToolTip="F11"/>
+                    <Button x:Name="BtnSettings" Content="⚙ 設定" Margin="6,0,0,0" Click="BtnSettings_Click"/>
+                    <Button x:Name="BtnCollapse" Content="▲" Margin="6,0,0,0" Width="28" Click="BtnCollapse_Click"
+                            ToolTip="收起主控列（變成最上面一條細線）"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Grid x:Name="Host" Background="#141414"/>
+    </DockPanel>
+</Window>

@@ -1,0 +1,10 @@
+bin/
+obj/
+out/
+*.user
+.vs/
+# 本機設定與登入資料不上傳（只上傳 config.example.json）
+/config.json
+**/Profiles/
+**/logs/
+**/backups/

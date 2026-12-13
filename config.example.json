@@ -1,0 +1,26 @@
+{
+  "layout": {
+    "mode": "columns",
+    "order": ["cell1", "cell2", "cell3", "cell4"],
+    "widths": [],
+    "heights": [],
+    "gridCols": [],
+    "gridRows": [],
+    "cols": 0,
+    "rows": 0,
+    "gap": 2,
+    "gapColor": "#3A3A3A",
+    "barCollapsed": false,
+    "statusStrip": true
+  },
+  "activeGroup": "all",
+  "cells": [
+    { "id": "cell1", "name": "格子 1", "url": "", "group": [], "zoom": 0.5, "profile": "cell1", "autoPauseMedia": true, "muted": true, "autoRefreshMinutes": 0, "retrySeconds": 15, "popup": "window" },
+    { "id": "cell2", "name": "格子 2", "url": "", "group": [], "zoom": 0.5, "profile": "cell2", "autoPauseMedia": true, "muted": true, "autoRefreshMinutes": 0, "retrySeconds": 15, "popup": "window" },
+    { "id": "cell3", "name": "格子 3", "url": "", "group": [], "zoom": 0.5, "profile": "cell3", "autoPauseMedia": true, "muted": true, "autoRefreshMinutes": 0, "retrySeconds": 15, "popup": "window" },
+    { "id": "cell4", "name": "格子 4", "url": "", "group": [], "zoom": 0.5, "profile": "cell4", "autoPauseMedia": true, "muted": true, "autoRefreshMinutes": 0, "retrySeconds": 15, "popup": "window" }
+  ],
+  "hardwareDecode": true,
+  "update": { "repo": "tpc20001/GridDeck", "mode": "ask", "checkEveryHours": 6 },
+  "hotkeys": { "refreshAll": "Ctrl+Shift+R", "forceRefreshAll": "Ctrl+Shift+F5", "fullscreen": "F11" }
+}
