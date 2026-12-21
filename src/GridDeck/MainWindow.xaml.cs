@@ -64,7 +64,7 @@ public partial class MainWindow : Window
         };
         Closing += (_, _) => OnClosingSave();
         LocationChanged += (_, _) => HideAllBars();
-        StateChanged += (_, _) => { HideAllBars(); BeginWindowTransition(); };
+        StateChanged += (_, _) => { Log.Write($"視窗狀態：{WindowState}"); HideAllBars(); BeginWindowTransition(); };
         Deactivated += (_, _) => { foreach (var c in _cells.Values) c.HideBarSoon(); };
         PreviewKeyDown += OnPreviewKeyDown;
     }
@@ -279,7 +279,7 @@ public partial class MainWindow : Window
         // 左上角編號：視窗縮小時全部藏起來；滑鼠在編號上就藏那一個
         bool showLabels = _hwnd != IntPtr.Zero && WindowState != WindowState.Minimized && IsVisible;
         Point? cur = GetCursorPos(out var cp) ? new Point(cp.X, cp.Y) : null;
-        foreach (var c in _cells.Values) c.UpdateLabelOverlay(cur, showLabels);
+        foreach (var c in _cells.Values) { c.UpdateLabelOverlay(cur, showLabels); c.UpdateCountOverlay(showLabels); }
         if (_hwnd == IntPtr.Zero || WindowState == WindowState.Minimized) return;
         Cell target = _cells.Values.FirstOrDefault(c => c.BarHot);
         if (target == null && GetCursorPos(out var p))

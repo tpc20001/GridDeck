@@ -198,6 +198,7 @@ public sealed class ClickRunner
         int bits = btn switch { "right" => 2, "middle" => 4, _ => 1 };
         await Cdp("Input.dispatchMouseEvent", new { type = "mouseMoved", x, y, button = "none", buttons = 0 });
         await Cdp("Input.dispatchMouseEvent", new { type = "mousePressed", x, y, button = btn, buttons = bits, clickCount });
+        _cell.AddCount();
         if (holdMs > 0) await WaitMs(holdMs, ct);
         await Cdp("Input.dispatchMouseEvent", new { type = "mouseReleased", x, y, button = btn, buttons = 0, clickCount });
     }
@@ -216,6 +217,7 @@ public sealed class ClickRunner
         };
         if (k.Value.text != null) { down["text"] = k.Value.text; down["unmodifiedText"] = k.Value.text; }
         await Cdp("Input.dispatchKeyEvent", down);
+        _cell.AddCount();
         if (holdMs > 0) await WaitMs(holdMs, ct);
         await Cdp("Input.dispatchKeyEvent", new Dictionary<string, object>
         {

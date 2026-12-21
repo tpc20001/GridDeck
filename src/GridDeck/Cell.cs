@@ -152,7 +152,7 @@ public sealed class Cell : IDisposable
             FontSize = 40, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
             Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 0, Opacity = 1 },
         };
-        var labelBox = new Border { Child = _labelText, Padding = new Thickness(4, 0, 4, 0), IsHitTestVisible = false };
+        var labelBox = new Border { Child = _labelText, Background = Brushes.Black, Padding = new Thickness(6, 0, 6, 0), IsHitTestVisible = false };
         labelBox.SizeChanged += (_, e) => { _labelW = e.NewSize.Width; _labelH = e.NewSize.Height; };
         _labelPop = new Popup
         {
@@ -160,6 +160,36 @@ public sealed class Cell : IDisposable
             HorizontalOffset = LabelX, VerticalOffset = LabelY, StaysOpen = true, Focusable = false, IsHitTestVisible = false,
         };
         _labelPop.Opened += (_, _) => NotTopmost(_labelPop);
+
+        // ---- 右上角點擊計數器（COUNT 00000）：滑鼠移上去浮出「歸零」按鈕
+        _countText = new TextBlock { FontSize = 40, FontWeight = FontWeights.Bold, Foreground = Brushes.White, Text = "00000" };
+        var countWord = new TextBlock
+        {
+            Text = "COUNT", FontSize = 11, Foreground = Brushes.LightGray, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 4, 9),
+        };
+        _countReset = new Button
+        {
+            Content = "歸零", FontSize = 14, Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed, Focusable = false,
+            ToolTip = "把這格的點擊次數歸零",
+        };
+        _countReset.Click += (_, _) => { ResetCount(); };
+        var countRow = new StackPanel { Orientation = Orientation.Horizontal };
+        countRow.Children.Add(_countReset);
+        countRow.Children.Add(countWord);
+        countRow.Children.Add(_countText);
+        var countBox = new Border { Child = countRow, Background = Brushes.Black, Padding = new Thickness(6, 0, 6, 0) };
+        countBox.MouseEnter += (_, _) => _countReset.Visibility = Visibility.Visible;
+        countBox.MouseLeave += (_, _) => _countReset.Visibility = Visibility.Collapsed;
+        countBox.SizeChanged += (_, e) => { _countW = e.NewSize.Width; PlaceCount(); };
+        _countPop = new Popup
+        {
+            Child = countBox, AllowsTransparency = true, PlacementTarget = Root, Placement = PlacementMode.Relative,
+            VerticalOffset = LabelY, StaysOpen = true, Focusable = false,
+        };
+        _countPop.Opened += (_, _) => NotTopmost(_countPop);
+        Root.SizeChanged += (_, _) => PlaceCount();
 
         Clicker = new ClickRunner(this);
         Clicker.StateChanged += () => { UpdateLabels(); _main.OnClickerChanged(); };
@@ -223,7 +253,7 @@ public sealed class Cell : IDisposable
         core.ProcessFailed += (_, e) =>
         {
             SetStatus(CellStatus.Error);
-            Log.Write($"[{Id}] 網頁程序當掉：{e.ProcessFailedKind}");
+            Log.Write($"[{Id}] 網頁程序當掉：{e.ProcessFailedKind} {e.Reason} 結束碼 {e.ExitCode}");
             ScheduleRetry();
         };
         core.NewWindowRequested += OnNewWindow;
@@ -414,7 +444,7 @@ public sealed class Cell : IDisposable
     /// 被隱藏的格子（其他組、單格放大時的其他格）照常運作，但降低記憶體與更新頻率
     public void SetHidden(bool hidden)
     {
-        if (hidden) _labelPop.IsOpen = false;
+        if (hidden) { _labelPop.IsOpen = false; _countPop.IsOpen = false; }
         _hidden = hidden;
         Root.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
         if (hidden) HideBar();
@@ -487,8 +517,45 @@ public sealed class Cell : IDisposable
         if (_labelPop.IsOpen != show) _labelPop.IsOpen = show;
     }
 
+    // ---------------- 右上角點擊計數器
+    readonly Popup _countPop;
+    readonly TextBlock _countText;
+    readonly Button _countReset;
+    double _countW;
+
+    /// 自動點擊送出的次數。停止、暫停、換模式、換方案都繼續累加；關掉 GridDeck 或按「歸零」才變 0。到 99999 之後從 0 重來。
+    public int ClickCount { get; private set; }
+
+    public void AddCount()
+    {
+        ClickCount = ClickCount >= 99999 ? 0 : ClickCount + 1;
+        _countText.Text = ClickCount.ToString("00000");
+    }
+
+    public void ResetCount()
+    {
+        ClickCount = 0;
+        _countText.Text = "00000";
+        Log.Write($"[{Id}] 點擊次數歸零");
+    }
+
+    void PlaceCount()
+    {
+        var x = Math.Max(0, Root.ActualWidth - (_countW > 0 ? _countW : 170) - 10);
+        _countPop.HorizontalOffset = x + 0.1;   // 先改一下再改回來，Popup 才會真的重新定位
+        _countPop.HorizontalOffset = x;
+    }
+
+    /// 跟左上角編號一起，每 0.12 秒由主視窗呼叫（計數器滑鼠移上去不會消失）
+    public void UpdateCountOverlay(bool allowed)
+    {
+        bool show = allowed && !_suspended && IsVisibleCell;
+        if (_countPop.IsOpen != show) { _countPop.IsOpen = show; if (show) PlaceCount(); }
+    }
+
     public void RepositionLabel()
     {
+        if (_countPop.IsOpen) PlaceCount();
         if (!_labelPop.IsOpen) return;
         _labelPop.HorizontalOffset = LabelX + 0.1;
         _labelPop.HorizontalOffset = LabelX;
@@ -500,7 +567,7 @@ public sealed class Cell : IDisposable
     {
         try { _web.Visibility = suspended ? Visibility.Hidden : Visibility.Visible; } catch { }
         _suspended = suspended;
-        if (suspended) _labelPop.IsOpen = false;
+        if (suspended) { _labelPop.IsOpen = false; _countPop.IsOpen = false; }
     }
 
     void ApplyHidden()
@@ -567,7 +634,7 @@ public sealed class Cell : IDisposable
         _disposed = true;
         _refreshTimer.Stop(); _retryTimer.Stop();
         try { Clicker?.Stop(); Clicker?.HideMarkers(); } catch { }
-        try { _labelPop.IsOpen = false; } catch { }
+        try { _labelPop.IsOpen = false; _countPop.IsOpen = false; } catch { }
         _bar.IsOpen = false;
         try { _web.Dispose(); } catch { }
     }

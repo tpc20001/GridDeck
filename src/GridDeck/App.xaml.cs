@@ -31,6 +31,13 @@ public partial class App : Application
             Log.Write($"未處理的錯誤：{ex.Exception.GetType().Name} {ex.Exception.Message}");
             ex.Handled = true;
         };
+        AppDomain.CurrentDomain.UnhandledException += (_, ex) =>
+            Log.Write($"程式當掉：{(ex.ExceptionObject as Exception)?.GetType().Name} {(ex.ExceptionObject as Exception)?.Message}");
+        TaskScheduler.UnobservedTaskException += (_, ex) =>
+        {
+            Log.Write($"背景錯誤：{ex.Exception.InnerException?.GetType().Name} {ex.Exception.InnerException?.Message}");
+            ex.SetObserved();
+        };
 
         ConfigStore.ResolveDir();
         Log.Cleanup();
