@@ -31,8 +31,11 @@
                             ToolTip="加一格，填名稱和網址"/>
                     <Button x:Name="BtnPauseAll" Content="⏸ 全部暫停影片" Margin="12,0,0,0" Click="BtnPauseAll_Click"/>
                     <Button x:Name="BtnMuteAll" Content="🔇 全部靜音" Margin="6,0,0,0" Click="BtnMuteAll_Click"/>
+                    <Button x:Name="BtnClickAll" Content="🖱 全部開始點擊" Margin="12,0,0,0" Click="BtnClickAll_Click"
+                            ToolTip="有設步驟的格子一起開始自動點擊；執行中再按＝全部停止。Ctrl+G：介入／繼續"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="LblVersion" Text="V?" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="GridDeck 版本"/>
                     <Button x:Name="BtnVault" Content="🔑 帳密管理" Margin="0,0,6,0" Click="BtnVault_Click"
                             ToolTip="整理帳號、備用碼，輸出 Excel／TXT"/>
                     <Button x:Name="BtnUpdate" Content="☁ 檢查更新" Margin="0,0,6,0" Click="BtnUpdate_Click"/>

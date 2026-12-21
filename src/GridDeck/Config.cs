@@ -25,6 +25,59 @@ public class AppConfig
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
 }
 
+/// 自動點擊：一連串步驟，跑幾輪
+public class ClickerConfig
+{
+    public List<ClickStep> Steps { get; set; } = new();
+    /// 總共幾輪，0＝一直跑到按停止
+    public int Rounds { get; set; }
+    /// 每輪跑完再等幾秒
+    public double RoundGap { get; set; }
+    /// 每次點的位置隨機偏移幾像素（0＝不偏）
+    public int JitterPx { get; set; }
+    /// 每段等待時間隨機 ± 幾 %（0＝不隨機）
+    public int JitterPct { get; set; }
+    [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
+
+    public ClickerConfig Clone() => new()
+    {
+        Steps = (Steps ?? new()).Select(x => x.Clone()).ToList(),
+        Rounds = Rounds, RoundGap = RoundGap, JitterPx = JitterPx, JitterPct = JitterPct,
+    };
+}
+
+public class ClickStep
+{
+    public string Name { get; set; } = "";
+    /// 從格子右下角算：離右邊幾像素、離下面幾像素（視窗怎麼拉都跟著右下角）
+    public double Dx { get; set; } = 100;
+    public double Dy { get; set; } = 100;
+    /// click 單擊、double 雙擊、repeat 連點、hold 長按
+    public string Mode { get; set; } = "click";
+    /// 按什麼：left 左鍵、right 右鍵、middle 中鍵、key 鍵盤按鍵
+    public string Button { get; set; } = "left";
+    /// 鍵盤按鍵（Button＝key 時）：A～Z、0～9、Space、Enter、Esc、Tab、Up、Down、Left、Right、F1～F12
+    public string Key { get; set; } = "F";
+    /// 這步開始前先等幾秒
+    public double PreDelay { get; set; }
+    /// 連點次數（repeat 用）
+    public int Count { get; set; } = 10;
+    /// 連點間隔幾毫秒（repeat 用）
+    public int IntervalMs { get; set; } = 100;
+    /// 長按幾毫秒（hold 用）
+    public int HoldMs { get; set; } = 500;
+    /// 點完再等幾秒才做下一步
+    public double PostDelay { get; set; } = 1;
+    public bool Enabled { get; set; } = true;
+    [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
+
+    public ClickStep Clone() => new()
+    {
+        Name = Name, Dx = Dx, Dy = Dy, Mode = Mode, Button = Button, Key = Key, PreDelay = PreDelay, Count = Count,
+        IntervalMs = IntervalMs, HoldMs = HoldMs, PostDelay = PostDelay, Enabled = Enabled,
+    };
+}
+
 public class UrlPreset
 {
     public string Title { get; set; } = "";
@@ -78,12 +131,15 @@ public class CellConfig
     public bool Enabled { get; set; } = true;
     /// 主控列「網址」下拉換網址時，這格要不要跟著換
     public bool FollowPreset { get; set; } = true;
+    /// 這格的自動點擊腳本
+    public ClickerConfig Clicker { get; set; } = new();
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
 
     public CellConfig Clone()
     {
         var c = (CellConfig)MemberwiseClone();
         c.Group = new List<string>(Group ?? new());
+        c.Clicker = Clicker?.Clone() ?? new();
         return c;
     }
 }
@@ -215,6 +271,9 @@ public static class ConfigStore
             if (c.Zoom <= 0) c.Zoom = 1;
             c.Zoom = Math.Clamp(c.Zoom, 0.25, 5.0);
             if (string.IsNullOrWhiteSpace(c.Popup)) c.Popup = "window";
+            c.Clicker ??= new();
+            c.Clicker.Steps ??= new();
+            c.Clicker.Steps.RemoveAll(x => x == null);
         }
     }
 

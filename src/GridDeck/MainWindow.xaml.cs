@@ -42,7 +42,14 @@ public partial class MainWindow : Window
         ApplyTheme();
         SystemEvents.UserPreferenceChanged += (_, e) => { if (e.Category == UserPreferenceCategory.General) Dispatcher.InvokeAsync(ApplyTheme); };
 
-        SourceInitialized += (_, _) => _hwnd = new WindowInteropHelper(this).Handle;
+        SourceInitialized += (_, _) =>
+        {
+            _hwnd = new WindowInteropHelper(this).Handle;
+            HwndSource.FromHwnd(_hwnd)?.AddHook(WndProc);
+        };
+        LblVersion.Text = "V" + Updater.Current.ToString(3);
+        LocationChanged += (_, _) => RepositionAllMarkers();
+        SizeChanged += (_, _) => RepositionAllMarkers();
         Loaded += (_, _) =>
         {
             BuildCells();
@@ -464,6 +471,77 @@ public partial class MainWindow : Window
         RefreshUrlCombo();
     }
 
+    // ======================================================= 🖱 自動點擊
+    readonly Dictionary<string, ClickerWindow> _clickerWins = new(StringComparer.OrdinalIgnoreCase);
+
+    public void OpenClicker(Cell c)
+    {
+        HideAllBars();
+        if (_clickerWins.TryGetValue(c.Id, out var w) && w.IsLoaded) { w.Activate(); return; }
+        w = new ClickerWindow(this, c) { Owner = this };
+        _clickerWins[c.Id] = w;
+        w.Closed += (_, _) => _clickerWins.Remove(c.Id);
+        w.Show();
+    }
+
+    bool AnyClicking => _cells.Values.Any(c => c.Clicker?.Running == true);
+
+    void BtnClickAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (AnyClicking) { foreach (var c in _cells.Values) c.Clicker?.Stop(); return; }
+        int n = 0;
+        foreach (var c in VisibleCells())
+            if (c.Cfg.Clicker?.Steps?.Any(s => s.Enabled) == true && c.Ready) { c.Clicker.Start(); n++; }
+        if (n == 0) MessageBox.Show(this, "還沒有格子設定自動點擊。\n滑鼠移到格子最上面，按小工具列的 🖱 新增步驟。", "GridDeck 自動點擊");
+    }
+
+    /// 某格開始／停止時：更新按鈕文字、Ctrl+G 熱鍵
+    public void OnClickerChanged()
+    {
+        bool any = AnyClicking;
+        if (!any && ClickRunner.Intervening) ClickRunner.Intervening = false;
+        BtnClickAll.Content = !any ? "🖱 全部開始點擊" : ClickRunner.Intervening ? "✋ 介入中（Ctrl+G 繼續）" : "■ 全部停止點擊（Ctrl+G 介入）";
+        UpdateHotkey(any);
+        foreach (var w in _clickerWins.Values) w.RefreshState();
+    }
+
+    /// Ctrl+G：介入（暫停全部點擊、你的滑鼠可以操作）／繼續（恢復點擊、格子重新鎖住）
+    public void ToggleIntervene()
+    {
+        if (!AnyClicking) return;
+        ClickRunner.Intervening = !ClickRunner.Intervening;
+        foreach (var c in _cells.Values.Where(c => c.Clicker?.Running == true))
+            c.SetInputLocked(!ClickRunner.Intervening);
+        Log.Write(ClickRunner.Intervening ? "Ctrl+G 介入：自動點擊暫停" : "Ctrl+G 繼續：自動點擊恢復");
+        OnClickerChanged();
+    }
+
+    // 全域熱鍵：網頁裡有焦點、或 GridDeck 在背景時也收得到 Ctrl+G（只在有格子在點的時候註冊）
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mod, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+    const int HotkeyId = 0x6744;
+    bool _hotkeyOn;
+
+    void UpdateHotkey(bool want)
+    {
+        if (_hwnd == IntPtr.Zero || want == _hotkeyOn) return;
+        if (want) _hotkeyOn = RegisterHotKey(_hwnd, HotkeyId, 0x0002 /*CTRL*/ | 0x4000 /*NOREPEAT*/, 0x47 /*G*/);
+        else { UnregisterHotKey(_hwnd, HotkeyId); _hotkeyOn = false; }
+    }
+
+    IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == 0x0312 /*WM_HOTKEY*/ && wParam.ToInt32() == HotkeyId) { ToggleIntervene(); handled = true; }
+        return IntPtr.Zero;
+    }
+
+    void RepositionAllMarkers()
+    {
+        foreach (var c in _cells.Values) if (c.Clicker?.MarkersShown == true) c.Clicker.RepositionMarkers();
+    }
+
+    public IEnumerable<Cell> OtherCells(Cell c) => _cells.Values.Where(x => x != c);
+
     void BtnAddCell_Click(object sender, RoutedEventArgs e)
     {
         HideAllBars();
@@ -557,6 +635,7 @@ public partial class MainWindow : Window
     /// 設定畫面按「存檔並套用」，或重新讀取 config.json
     public void ApplyConfig(AppConfig n)
     {
+        foreach (var w in _clickerWins.Values.ToList()) { try { w.Close(); } catch { } }
         ConfigStore.Normalize(n);
         bool hwChanged = n.HardwareDecode != Cfg.HardwareDecode;
         // 身分或「自動暫停影片」變了的格子要重建（這兩個只在建立時生效）
@@ -640,6 +719,7 @@ public partial class MainWindow : Window
         else if (Matches(Cfg.Hotkeys.RefreshAll, e)) { RefreshAll(false); e.Handled = true; }
         else if (Matches(Cfg.Hotkeys.Fullscreen, e)) { ToggleFullscreen(); e.Handled = true; }
         else if (e.Key == Key.Escape && _fullscreen) { ToggleFullscreen(); e.Handled = true; }
+        else if (e.Key == Key.G && Keyboard.Modifiers == ModifierKeys.Control && AnyClicking) { ToggleIntervene(); e.Handled = true; }
     }
 
     static readonly KeyGestureConverter GestureConv = new();
@@ -687,6 +767,7 @@ public partial class MainWindow : Window
         }
         _saveTimer.Stop();
         ConfigStore.Save(Cfg);
+        UpdateHotkey(false);
         foreach (var c in _cells.Values) c.Dispose();
         // auto 模式：新版已經下載好，關掉時換檔（下次打開就是新版）
         if (_stagedCmd != null && !_updatingNow) { try { Updater.Launch(_stagedCmd); } catch { } }
@@ -810,8 +891,8 @@ public partial class MainWindow : Window
         var btnBg = new SolidColorBrush(light ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x33, 0x33, 0x33));
         var btnBorder = new SolidColorBrush(light ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromRgb(0x48, 0x48, 0x48));
         Bar.Background = barBg;
-        LblLayout.Foreground = fg; LblGroup.Foreground = fg; LblUrl.Foreground = fg;
-        foreach (var b in new[] { BtnRefreshAll, BtnAddCell, BtnPauseAll, BtnMuteAll, BtnVault, BtnUpdate, BtnFull, BtnSettings, BtnCollapse })
+        LblLayout.Foreground = fg; LblGroup.Foreground = fg; LblUrl.Foreground = fg; LblVersion.Foreground = fg;
+        foreach (var b in new[] { BtnRefreshAll, BtnAddCell, BtnPauseAll, BtnMuteAll, BtnClickAll, BtnVault, BtnUpdate, BtnFull, BtnSettings, BtnCollapse })
         {
             b.Background = btnBg; b.Foreground = fg; b.BorderBrush = btnBorder; b.Padding = new Thickness(8, 2, 8, 2);
         }

@@ -34,6 +34,24 @@ public sealed class Cell : IDisposable
     string _lastUri;
     public CellStatus Status { get; private set; } = CellStatus.Idle;
     public bool Ready => _web.CoreWebView2 != null;
+    public CoreWebView2 Core => _web.CoreWebView2;
+    public double WebWidth => _web.ActualWidth;
+    public double WebHeight => _web.ActualHeight;
+    public ClickRunner Clicker { get; private set; }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool EnableWindow(IntPtr hWnd, bool enable);
+
+    /// 自動點擊執行時鎖住這格：你的實體滑鼠、鍵盤點不進去（自動點擊照常送得進去）
+    public void SetInputLocked(bool locked)
+    {
+        try
+        {
+            _web.IsEnabled = !locked;
+            if (_web.Handle != IntPtr.Zero) EnableWindow(_web.Handle, !locked);
+        }
+        catch { }
+        UpdateLabels();
+    }
     /// 這格目前開著的網址（還沒載入就回設定的起始網址）
     public string CurrentUrl
     {
@@ -80,6 +98,7 @@ public sealed class Cell : IDisposable
         var urlBtn = Btn("🔗", "換這一格的網址（從常用網址選）", null);
         urlBtn.MouseLeftButtonUp += (_, _) => ShowUrlMenu(urlBtn);
         row.Children.Add(urlBtn);
+        row.Children.Add(Btn("🖱", "自動點擊（設定步驟、開始／停止）", () => _main.OpenClicker(this)));
         var zoomBtn = Btn("", "縮放比例", null);
         _zoomText = (TextBlock)((Border)zoomBtn).Child;
         zoomBtn.MouseLeftButtonUp += (_, _) => ShowZoomMenu((FrameworkElement)zoomBtn);
@@ -125,6 +144,8 @@ public sealed class Cell : IDisposable
             NavigateTo(_lastUri ?? Cfg.Url);
         };
 
+        Clicker = new ClickRunner(this);
+        Clicker.StateChanged += () => { UpdateLabels(); _main.OnClickerChanged(); };
         UpdateLabels();
         SetStatus(CellStatus.Idle);
     }
@@ -364,7 +385,8 @@ public sealed class Cell : IDisposable
 
     public void UpdateLabels()
     {
-        _nameText.Text = "⠿ " + Cfg.Name;
+        var run = Clicker?.Running == true;
+        _nameText.Text = (run ? (ClickRunner.Intervening ? "✋ " : "🖱▶ ") : "⠿ ") + Cfg.Name;
         _zoomText.Text = $"{Math.Round(Cfg.Zoom * 100)}%";
         var muted = _web.CoreWebView2?.IsMuted ?? Cfg.Muted;
         _muteText.Text = muted ? "🔇" : "🔊";
@@ -441,6 +463,7 @@ public sealed class Cell : IDisposable
         if (_disposed) return;
         _disposed = true;
         _refreshTimer.Stop(); _retryTimer.Stop();
+        try { Clicker?.Stop(); Clicker?.HideMarkers(); } catch { }
         _bar.IsOpen = false;
         try { _web.Dispose(); } catch { }
     }
