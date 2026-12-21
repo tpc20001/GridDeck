@@ -27,6 +27,8 @@
                     <TextBlock x:Name="LblUrl" Text="網址" VerticalAlignment="Center" Margin="12,0,4,0"/>
                     <ComboBox x:Name="CmbUrl" Width="170" SelectionChanged="CmbUrl_SelectionChanged"
                               ToolTip="選一組，勾了「跟著換網址」的格子會一起換過去（各格還是登自己的帳號）"/>
+                    <Button x:Name="BtnAcct" Content="👥 帳號組 ▾" Margin="12,0,0,0" Click="BtnAcct_Click"
+                            ToolTip="帳號組：四格一起換成另一批帳號（網址、自動點擊設定不變）"/>
                     <Button x:Name="BtnAddCell" Content="＋ 新增格子" Margin="12,0,0,0" Click="BtnAddCell_Click"
                             ToolTip="加一格，填名稱和網址"/>
                     <Button x:Name="BtnPauseAll" Content="⏸ 全部暫停影片" Margin="12,0,0,0" Click="BtnPauseAll_Click"/>

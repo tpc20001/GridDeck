@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -339,6 +340,7 @@ public partial class MainWindow : Window
         _uiLoading = false;
         RefreshGridCombo();
         RefreshUrlCombo();
+        RefreshAcctLabel();
     }
 
     void SelectLayoutCombo()
@@ -481,6 +483,128 @@ public partial class MainWindow : Window
             ConfigStore.Save(Cfg);
         }
         RefreshUrlCombo();
+    }
+
+    // ======================================================= 👥 帳號組（手動切換一批帳號）
+    readonly Dictionary<string, int> _countsByProfile = new(StringComparer.OrdinalIgnoreCase);
+
+    void RefreshAcctLabel()
+    {
+        var name = Cfg.AccountSets.Any(a => a.Name == Cfg.ActiveAccountSet) ? Cfg.ActiveAccountSet : "帳號組";
+        BtnAcct.Content = $"👥 {name} ▾";
+    }
+
+    List<CellConfig> AcctCells() => Cfg.Cells.Where(c => c.Enabled).ToList();
+
+    /// 第一次用：把現在這幾格的帳號存成「第一組」
+    void EnsureAccountSets()
+    {
+        if (Cfg.AccountSets.Count == 0)
+            Cfg.AccountSets.Add(new AccountSet { Name = "第一組", Slots = new() });
+        if (!Cfg.AccountSets.Any(a => a.Name == Cfg.ActiveAccountSet))
+        {
+            Cfg.ActiveAccountSet = Cfg.AccountSets[0].Name;
+            SnapshotActiveSet();
+        }
+    }
+
+    /// 目前畫面上的帳號（身分＋編號）寫回目前這一組；順便記下每個帳號的點擊次數
+    void SnapshotActiveSet()
+    {
+        var set = Cfg.AccountSets.FirstOrDefault(a => a.Name == Cfg.ActiveAccountSet);
+        foreach (var c in AcctCells())
+        {
+            if (_cells.TryGetValue(c.Id, out var cell)) _countsByProfile[c.Profile] = cell.ClickCount;
+            if (set == null) continue;
+            var slot = set.Slots.FirstOrDefault(x => string.Equals(x.CellId, c.Id, StringComparison.OrdinalIgnoreCase));
+            if (slot == null) set.Slots.Add(slot = new AccountSlot { CellId = c.Id });
+            slot.Profile = c.Profile; slot.Label = c.Label;
+        }
+    }
+
+    void BtnAcct_Click(object sender, RoutedEventArgs e)
+    {
+        EnsureAccountSets();
+        var menu = new ContextMenu { PlacementTarget = BtnAcct, Placement = PlacementMode.Bottom };
+        foreach (var a in Cfg.AccountSets)
+        {
+            var name = a.Name;
+            var labels = string.Join("、", a.Slots.Select(x => string.IsNullOrWhiteSpace(x.Label) ? x.Profile : x.Label).Where(x => !string.IsNullOrWhiteSpace(x)));
+            var mi = new MenuItem { Header = labels.Length > 0 ? $"{name}（{labels}）" : name, IsCheckable = true, IsChecked = name == Cfg.ActiveAccountSet };
+            mi.Click += (_, _) => SwitchAccountSet(name);
+            menu.Items.Add(mi);
+        }
+        menu.Items.Add(new Separator());
+        var manage = new MenuItem { Header = "✎ 管理帳號組（新增一組、填每格的帳號）…" };
+        manage.Click += (_, _) => OpenAccountSets();
+        menu.Items.Add(manage);
+        menu.IsOpen = true;
+    }
+
+    bool StopClickingFirst()
+    {
+        if (!AnyClicking) return true;
+        if (MessageBox.Show(this, "自動點擊還在跑。要先全部停止，再換帳號嗎？", "帳號組", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return false;
+        foreach (var c in _cells.Values) c.Clicker?.Stop();
+        ClickDealer.End();
+        return true;
+    }
+
+    void SwitchAccountSet(string name)
+    {
+        RefreshAcctLabel();
+        if (name == Cfg.ActiveAccountSet) return;
+        var target = Cfg.AccountSets.FirstOrDefault(a => a.Name == name);
+        if (target == null) return;
+        var missing = AcctCells().Where(c => string.IsNullOrWhiteSpace(target.Slots.FirstOrDefault(x => string.Equals(x.CellId, c.Id, StringComparison.OrdinalIgnoreCase))?.Profile)).ToList();
+        if (missing.Count > 0)
+        {
+            MessageBox.Show(this, $"「{name}」還有 {missing.Count} 格沒填帳號（身分）。先到「管理帳號組」填好。", "帳號組");
+            OpenAccountSets(name);
+            return;
+        }
+        if (!StopClickingFirst()) return;
+        SnapshotActiveSet();
+        Cfg.ActiveAccountSet = name;
+        ApplyAccountSet(target);
+        Log.Write($"帳號組切換到「{name}」");
+    }
+
+    /// 把這一組的身分＋編號套到格子上（身分變了的格子會用新身分重建，網址、自動點擊設定不變）
+    void ApplyAccountSet(AccountSet set)
+    {
+        var n = JsonSerializer.Deserialize<AppConfig>(JsonSerializer.Serialize(Cfg, ConfigStore.Json), ConfigStore.Json);
+        foreach (var c in n.Cells.Where(c => c.Enabled))
+        {
+            var slot = set.Slots.FirstOrDefault(x => string.Equals(x.CellId, c.Id, StringComparison.OrdinalIgnoreCase));
+            if (slot == null || string.IsNullOrWhiteSpace(slot.Profile)) continue;
+            c.Profile = slot.Profile;
+            c.Label = slot.Label ?? "";
+        }
+        ApplyConfig(n);
+        foreach (var c in AcctCells())
+            if (_cells.TryGetValue(c.Id, out var cell))
+                cell.SetCount(_countsByProfile.TryGetValue(c.Profile, out var k) ? k : 0);
+        RefreshAcctLabel();
+    }
+
+    void OpenAccountSets(string select = null)
+    {
+        HideAllBars();
+        EnsureAccountSets();
+        SnapshotActiveSet();
+        var w = new AccountSetsWindow(Cfg.AccountSets, AcctCells(), select ?? Cfg.ActiveAccountSet) { Owner = this };
+        if (w.ShowDialog() != true) { RefreshAcctLabel(); return; }
+        Cfg.AccountSets = w.Result;
+        if (!Cfg.AccountSets.Any(a => a.Name == Cfg.ActiveAccountSet)) Cfg.ActiveAccountSet = Cfg.AccountSets.FirstOrDefault()?.Name ?? "";
+        var active = Cfg.AccountSets.FirstOrDefault(a => a.Name == Cfg.ActiveAccountSet);
+        bool changed = active != null && AcctCells().Any(c =>
+        {
+            var slot = active.Slots.FirstOrDefault(x => string.Equals(x.CellId, c.Id, StringComparison.OrdinalIgnoreCase));
+            return slot != null && !string.IsNullOrWhiteSpace(slot.Profile) && (slot.Profile != c.Profile || (slot.Label ?? "") != (c.Label ?? ""));
+        });
+        if (changed && StopClickingFirst()) ApplyAccountSet(active);
+        else { ConfigStore.Save(Cfg); RefreshAcctLabel(); }
     }
 
     // ======================================================= 🖱 自動點擊

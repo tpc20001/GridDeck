@@ -28,6 +28,9 @@ public class AppConfig
     /// 主控列「網址」下拉：常用網址，選一組就讓格子一起換過去
     public List<UrlPreset> UrlPresets { get; set; } = new();
     public string ActivePreset { get; set; } = "";
+    /// 👥 帳號組：同樣這幾格，換一批帳號（身分＋編號）。切換時格子的網址、自動點擊設定都不變
+    public List<AccountSet> AccountSets { get; set; } = new();
+    public string ActiveAccountSet { get; set; } = "";
 
     // 之後幾期的欄位（actions、schedules、batch…）先原封不動保留
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
@@ -192,6 +195,20 @@ public class ClickStep : System.ComponentModel.INotifyPropertyChanged
         Name = Name, Dx = Dx, Dy = Dy, Mode = Mode, Button = Button, Key = Key, PreDelay = PreDelay, Count = Count,
         IntervalMs = IntervalMs, HoldMs = HoldMs, PostDelay = PostDelay, Enabled = Enabled,
     };
+}
+
+public class AccountSet
+{
+    public string Name { get; set; } = "";
+    public List<AccountSlot> Slots { get; set; } = new();
+}
+
+/// 帳號組裡的一格：哪一格（CellId）用哪個身分、左上角編號寫什麼
+public class AccountSlot
+{
+    public string CellId { get; set; } = "";
+    public string Profile { get; set; } = "";
+    public string Label { get; set; } = "";
 }
 
 public class UrlPreset
@@ -373,6 +390,10 @@ public static class ConfigStore
         cfg.GroupViews ??= new(StringComparer.OrdinalIgnoreCase);
         cfg.UrlPresets ??= new();
         cfg.UrlPresets.RemoveAll(p => p == null);
+        cfg.AccountSets ??= new();
+        cfg.AccountSets.RemoveAll(a => a == null || string.IsNullOrWhiteSpace(a.Name));
+        foreach (var a in cfg.AccountSets) { a.Slots ??= new(); a.Slots.RemoveAll(x => x == null); }
+        cfg.ActiveAccountSet ??= "";
         cfg.Layout.Order ??= new();
         cfg.Layout.Widths ??= new(); cfg.Layout.Heights ??= new();
         cfg.Layout.GridCols ??= new(); cfg.Layout.GridRows ??= new();
