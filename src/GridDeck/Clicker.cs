@@ -70,6 +70,7 @@ public sealed class ClickRunner
     }
 
     ClickerConfig Cfg => _cell.Cfg.Clicker ??= new();
+    public string CellId => _cell.Cfg.Label is { Length: > 0 } l ? l : _cell.Id;
 
     // ================================================================ 執行
     public async void Start()
@@ -370,6 +371,7 @@ public static class ClickDealer
     {
         End();
         Order.AddRange(order);
+        Shuffle(null);   // 每次按開始都打亂順序，不會老是第一格先跑
         Mode = kind;
         _next = 0; _last = DateTime.MinValue;
         LastFor.Clear();
@@ -408,7 +410,31 @@ public static class ClickDealer
     public static void RoundDone(ClickRunner r)
     {
         if (!Has(r) || Mode != Kind.Turn) return;
-        if (Order[_next] == r) _next = (_next + 1) % Order.Count;
+        if (Order[_next] != r) return;
+        _next++;
+        if (_next >= Order.Count)
+        {
+            _next = 0;
+            Shuffle(r);   // 每一圈（每格都跑到一次）重新打亂順序；剛跑完的這格不會排第一個
+        }
+    }
+
+    static readonly Random Rnd = new();
+
+    /// 打亂輪流順序。lastRan：上一圈最後跑的那格，不要讓它排在新一圈的第一個（避免連跑兩輪）
+    static void Shuffle(ClickRunner lastRan)
+    {
+        for (int i = Order.Count - 1; i > 0; i--)
+        {
+            int j = Rnd.Next(i + 1);
+            (Order[i], Order[j]) = (Order[j], Order[i]);
+        }
+        if (lastRan != null && Order.Count > 1 && Order[0] == lastRan)
+        {
+            int j = 1 + Rnd.Next(Order.Count - 1);
+            (Order[0], Order[j]) = (Order[j], Order[0]);
+        }
+        Log.Write("輪流順序：" + string.Join("、", Order.Select(o => o.CellId)));
     }
 
     /// 某格停了就退出這一圈；全部退出就結束
