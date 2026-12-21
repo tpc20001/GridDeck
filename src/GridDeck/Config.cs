@@ -163,6 +163,8 @@ public class CellConfig
     public bool FollowPreset { get; set; } = true;
     /// 這格的網路限速（KB/s），0＝不限。網速變慢時，多數影片播放器會自己換低畫質
     public int ThrottleKBps { get; set; }
+    /// 浮在格子左上角的大字編號（例如 001），滑鼠移過去會暫時消失
+    public string Label { get; set; } = "";
     /// 這格的自動點擊腳本
     public ClickerConfig Clicker { get; set; } = new();
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }

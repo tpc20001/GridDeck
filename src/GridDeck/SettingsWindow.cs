@@ -28,6 +28,7 @@ public class SettingsWindow : Window
         public bool Enabled { get; set; }
         public bool Follow { get; set; }
         public int Throttle { get; set; }
+        public string Label { get; set; }
     }
 
     static readonly string[] PopupModes = { "window", "external", "same", "block" };
@@ -43,7 +44,7 @@ public class SettingsWindow : Window
     {
         _main = main; _cfg = cfg;
         Title = "GridDeck 設定";
-        Width = 1180; Height = 560; MinWidth = 700; MinHeight = 360;
+        Width = 1400; Height = 560; MinWidth = 700; MinHeight = 360;
         FontFamily = new System.Windows.Media.FontFamily("Microsoft JhengHei UI");
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
 
@@ -60,14 +61,15 @@ public class SettingsWindow : Window
             Margin = new Thickness(8),
         };
         Text("ID", nameof(Row.Id), 90);
+        Text("編號（浮在左上角）", nameof(Row.Label), 110);
         Text("名稱", nameof(Row.Name), 140);
         Text("網址", nameof(Row.Url), 260);
         Text("組別（逗號分隔）", nameof(Row.Groups), 110);
         Text("縮放 %", nameof(Row.ZoomPct), 60);
+        Text("限速 KB/s（0＝不限）", nameof(Row.Throttle), 120);
         ProfileColumn();
         Check("啟用", nameof(Row.Enabled));
         Check("跟著換網址", nameof(Row.Follow));
-        Text("限速 KB/s（0＝不限）", nameof(Row.Throttle), 110);
         Check("靜音", nameof(Row.Muted));
         Check("自動暫停影片", nameof(Row.AutoPause));
         Text("自動重新整理（分）", nameof(Row.AutoRefresh), 90);
@@ -192,7 +194,7 @@ public class SettingsWindow : Window
         Groups = string.Join(",", c.Group ?? new()),
         ZoomPct = (int)Math.Round(c.Zoom * 100), Profile = c.Profile,
         Muted = c.Muted, AutoPause = c.AutoPauseMedia, AutoRefresh = c.AutoRefreshMinutes,
-        Retry = c.RetrySeconds, Popup = c.Popup, Enabled = c.Enabled, Follow = c.FollowPreset, Throttle = c.ThrottleKBps,
+        Retry = c.RetrySeconds, Popup = c.Popup, Enabled = c.Enabled, Follow = c.FollowPreset, Throttle = c.ThrottleKBps, Label = c.Label,
     };
 
     void AddRow()
@@ -253,6 +255,7 @@ public class SettingsWindow : Window
             c.Enabled = r.Enabled;
             c.FollowPreset = r.Follow;
             c.ThrottleKBps = Math.Clamp(r.Throttle, 0, 100000);
+            c.Label = (r.Label ?? "").Trim();
             n.Cells.Add(c);
         }
         // 順序：設定畫面裡的順序就是新的格子順序

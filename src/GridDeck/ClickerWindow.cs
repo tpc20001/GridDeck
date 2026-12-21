@@ -34,7 +34,8 @@ public class ClickerWindow : Window
     readonly DataGrid _grid;
     readonly TextBox _rounds, _gap, _jpx, _jpct;
     readonly Button _run;
-    readonly TextBlock _state;
+    readonly TextBlock _state, _estimate;
+    readonly System.Windows.Threading.DispatcherTimer _tick;
 
     ClickerConfig Cfg => _cell.Cfg.Clicker ??= new();
 
@@ -95,7 +96,13 @@ public class ClickerWindow : Window
         _gap = Num(opts, "每輪跑完再等（秒）", Cfg.RoundGap.ToString());
         _jpx = Num(opts, "位置隨機偏移（像素）", Cfg.JitterPx.ToString());
         _jpct = Num(opts, "時間隨機 ±%", Cfg.JitterPct.ToString());
-        foreach (var t in new[] { _rounds, _gap, _jpx, _jpct }) t.LostFocus += (_, _) => Changed();
+        foreach (var t in new[] { _rounds, _gap, _jpx, _jpct })
+        {
+            t.LostFocus += (_, _) => Changed();
+            t.TextChanged += (_, _) => UpdateEstimate();
+        }
+        _estimate = new TextBlock { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, Foreground = Brushes.SteelBlue };
+        opts.Children.Add(_estimate);
         DockPanel.SetDock(opts, Dock.Bottom);
 
         // ---- 開始／停止
@@ -121,6 +128,9 @@ public class ClickerWindow : Window
         Content = root;
 
         _cell.Clicker.StateChanged += OnState;
+        _tick = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _tick.Tick += (_, _) => { if (_cell.Clicker.Running) RefreshState(); };
+        _tick.Start();
         Loaded += (_, _) =>
         {
             if (Cfg.Steps.Count == 0) AddStep();
@@ -131,19 +141,36 @@ public class ClickerWindow : Window
         {
             Changed();
             _cell.Clicker.StateChanged -= OnState;
+            _tick.Stop();
             _cell.Clicker.HideMarkers();
         };
     }
 
     void OnState() => Dispatcher.InvokeAsync(RefreshState);
 
+    /// 預估時間：照目前填的數字算（還沒按離開欄位也會先算）
+    void UpdateEstimate()
+    {
+        var c = Cfg.Clone();
+        if (int.TryParse(_rounds.Text.Trim(), out var r)) c.Rounds = Math.Max(0, r);
+        if (double.TryParse(_gap.Text.Trim(), out var g)) c.RoundGap = Math.Max(0, g);
+        var round = ClickRunner.EstimateRoundSec(c);
+        var total = ClickRunner.EstimateTotalSec(c);
+        _estimate.Text = total < 0
+            ? $"⏱ 預估：一輪 {ClickRunner.Fmt(round)}，輪數 0＝一直跑到按停止"
+            : $"⏱ 預估：一輪 {ClickRunner.Fmt(round)}，{c.Rounds} 輪全部約 {ClickRunner.Fmt(total)}";
+    }
+
     public void RefreshState()
     {
+        UpdateEstimate();
         var r = _cell.Clicker;
         _run.Content = r.Running ? "■ 停止這格" : "▶ 開始這格";
+        var total = ClickRunner.EstimateTotalSec(Cfg);
+        var timing = $"　已跑 {ClickRunner.Fmt(r.ElapsedSec)}" + (total >= 0 ? $"，大約還剩 {ClickRunner.Fmt(Math.Max(0, total - r.ElapsedSec))}" : "");
         _state.Text = !r.Running ? "沒在跑" :
-            ClickRunner.Intervening ? $"介入中（Ctrl+G 繼續）　第 {r.Round} 輪" :
-            $"執行中　第 {r.Round} 輪{(Cfg.Rounds > 0 ? $"／共 {Cfg.Rounds} 輪" : "")}　{r.Now}";
+            ClickRunner.Intervening ? $"介入中（Ctrl+G 繼續）　第 {r.Round} 輪{timing}" :
+            $"執行中　第 {r.Round} 輪{(Cfg.Rounds > 0 ? $"／共 {Cfg.Rounds} 輪" : "")}　{r.Now}{timing}";
     }
 
     // ---------------------------------------------------------------- 表格欄位
@@ -205,6 +232,7 @@ public class ClickerWindow : Window
     // ---------------------------------------------------------------- 動作
     void Changed()
     {
+        Dispatcher.InvokeAsync(UpdateEstimate, System.Windows.Threading.DispatcherPriority.Background);
         try
         {
             _grid.CommitEdit(DataGridEditingUnit.Cell, true);

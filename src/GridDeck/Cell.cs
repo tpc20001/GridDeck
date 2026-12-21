@@ -4,6 +4,8 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -143,6 +145,21 @@ public sealed class Cell : IDisposable
             Log.Write($"[{Id}] 斷線重試 {Log.SafeUrl(_lastUri ?? Cfg.Url)}");
             NavigateTo(_lastUri ?? Cfg.Url);
         };
+
+        // ---- 左上角大字編號（例如 001）：滑鼠移過去暫時消失，移開再出現
+        _labelText = new TextBlock
+        {
+            FontSize = 40, FontWeight = FontWeights.Bold, Foreground = Brushes.White,
+            Effect = new DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 0, Opacity = 1 },
+        };
+        var labelBox = new Border { Child = _labelText, Padding = new Thickness(4, 0, 4, 0), IsHitTestVisible = false };
+        labelBox.SizeChanged += (_, e) => { _labelW = e.NewSize.Width; _labelH = e.NewSize.Height; };
+        _labelPop = new Popup
+        {
+            Child = labelBox, AllowsTransparency = true, PlacementTarget = Root, Placement = PlacementMode.Relative,
+            HorizontalOffset = LabelX, VerticalOffset = LabelY, StaysOpen = true, Focusable = false, IsHitTestVisible = false,
+        };
+        _labelPop.Opened += (_, _) => NotTopmost(_labelPop);
 
         Clicker = new ClickRunner(this);
         Clicker.StateChanged += () => { UpdateLabels(); _main.OnClickerChanged(); };
@@ -397,6 +414,7 @@ public sealed class Cell : IDisposable
     /// 被隱藏的格子（其他組、單格放大時的其他格）照常運作，但降低記憶體與更新頻率
     public void SetHidden(bool hidden)
     {
+        if (hidden) _labelPop.IsOpen = false;
         _hidden = hidden;
         Root.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
         if (hidden) HideBar();
@@ -424,11 +442,65 @@ public sealed class Cell : IDisposable
 
     public void RefreshMemoryMode() => ApplyHidden();
 
+    // ---------------- 左上角編號
+    const double LabelX = 10, LabelY = 34;   // 放在浮出工具列（上面 28px）下面，兩個不會疊在一起
+    readonly Popup _labelPop;
+    readonly TextBlock _labelText;
+    double _labelW, _labelH;
+    bool _suspended;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    /// WPF 的 Popup 預設蓋在所有程式最上面；改成只跟著 GridDeck，切到別的程式時就不會浮在別人上面
+    static void NotTopmost(Popup p)
+    {
+        try
+        {
+            if (PresentationSource.FromVisual(p.Child) is HwndSource src)
+                SetWindowPos(src.Handle, new IntPtr(-2) /*HWND_NOTOPMOST*/, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 /*NOSIZE|NOMOVE|NOACTIVATE*/);
+        }
+        catch { }
+    }
+
+    Rect LabelScreenRect()
+    {
+        var tl = Root.PointToScreen(new Point(LabelX, LabelY));
+        var dpi = VisualTreeHelper.GetDpi(Root);
+        var w = (_labelW > 0 ? _labelW : 40 + 24 * (Cfg.Label?.Length ?? 1)) * dpi.DpiScaleX;
+        var h = (_labelH > 0 ? _labelH : 54) * dpi.DpiScaleY;
+        var r = new Rect(tl.X, tl.Y, w, h);
+        r.Inflate(10 * dpi.DpiScaleX, 10 * dpi.DpiScaleY);
+        return r;
+    }
+
+    /// 每 0.12 秒由主視窗呼叫：有編號就顯示；滑鼠在編號上面就藏起來
+    public void UpdateLabelOverlay(Point? cursorPx, bool allowed)
+    {
+        var text = (Cfg.Label ?? "").Trim();
+        bool show = allowed && text.Length > 0 && !_suspended && IsVisibleCell;
+        if (show && cursorPx.HasValue)
+        {
+            try { if (LabelScreenRect().Contains(cursorPx.Value)) show = false; } catch { show = false; }
+        }
+        if (_labelText.Text != text) _labelText.Text = text;
+        if (_labelPop.IsOpen != show) _labelPop.IsOpen = show;
+    }
+
+    public void RepositionLabel()
+    {
+        if (!_labelPop.IsOpen) return;
+        _labelPop.HorizontalOffset = LabelX + 0.1;
+        _labelPop.HorizontalOffset = LabelX;
+    }
+
     /// 視窗最大化／還原／全螢幕切換時，先把網頁畫面藏起來（不重畫），切完再一格一格放回來，
     /// 避免四格同時改大小把顯示卡驅動卡住（這台雙顯卡筆電整個黑掉的情況）。網頁照常在跑。
     public void SetSuspended(bool suspended)
     {
         try { _web.Visibility = suspended ? Visibility.Hidden : Visibility.Visible; } catch { }
+        _suspended = suspended;
+        if (suspended) _labelPop.IsOpen = false;
     }
 
     void ApplyHidden()
@@ -495,6 +567,7 @@ public sealed class Cell : IDisposable
         _disposed = true;
         _refreshTimer.Stop(); _retryTimer.Stop();
         try { Clicker?.Stop(); Clicker?.HideMarkers(); } catch { }
+        try { _labelPop.IsOpen = false; } catch { }
         _bar.IsOpen = false;
         try { _web.Dispose(); } catch { }
     }

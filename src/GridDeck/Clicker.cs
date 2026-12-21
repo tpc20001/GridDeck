@@ -21,6 +21,45 @@ public sealed class ClickRunner
     CancellationTokenSource _cts;
     public bool Running => _cts != null;
     public int Round { get; private set; }
+    DateTime _startedAt;
+    double _pausedSec;
+    /// 跑了多久（不算 Ctrl+G 介入暫停的時間）
+    public double ElapsedSec => Running ? Math.Max(0, (DateTime.Now - _startedAt).TotalSeconds - _pausedSec) : 0;
+
+    /// 估算一輪要幾秒（照設定算，不含隨機；按一下／長按本身很快，忽略不計）
+    public static double EstimateRoundSec(ClickerConfig c)
+    {
+        double t = 0;
+        foreach (var s in c?.Steps ?? new())
+        {
+            if (!s.Enabled) continue;
+            t += Math.Max(0, s.PreDelay) + Math.Max(0, s.PostDelay);
+            t += s.Mode switch
+            {
+                "repeat" => Math.Max(1, s.Count) * Math.Max(0.01, s.IntervalSec),
+                "hold" => Math.Max(0.01, s.HoldSec),
+                "double" => 0.06,
+                _ => 0,
+            };
+        }
+        return t;
+    }
+
+    /// 全部要幾秒；輪數 0（一直跑）回傳 -1。最後一輪跑完就停，所以輪間等待少一次。
+    public static double EstimateTotalSec(ClickerConfig c)
+    {
+        if (c == null || c.Rounds <= 0) return -1;
+        return EstimateRoundSec(c) * c.Rounds + Math.Max(0, c.RoundGap) * (c.Rounds - 1);
+    }
+
+    public static string Fmt(double sec)
+    {
+        if (sec < 0) return "—";
+        var ts = TimeSpan.FromSeconds(Math.Round(sec));
+        if (ts.TotalHours >= 1) return $"{(int)ts.TotalHours} 小時 {ts.Minutes} 分 {ts.Seconds} 秒";
+        if (ts.TotalMinutes >= 1) return $"{ts.Minutes} 分 {ts.Seconds} 秒";
+        return $"{ts.Seconds} 秒";
+    }
     public string Now { get; private set; } = "";
     public event Action StateChanged;
 
@@ -41,6 +80,7 @@ public sealed class ClickRunner
         var cts = _cts = new CancellationTokenSource();
         _cell.SetInputLocked(!Intervening);
         Round = 0;
+        _startedAt = DateTime.Now; _pausedSec = 0;
         StateChanged?.Invoke();
         Log.Write($"[{_cell.Id}] 自動點擊開始");
         try
@@ -93,7 +133,7 @@ public sealed class ClickRunner
                 await Task.Delay(TimeSpan.FromMilliseconds(slice), ct);
                 ms -= slice;
             }
-            else await Task.Delay(100, ct);
+            else { await Task.Delay(100, ct); _pausedSec += 0.1; }
         }
     }
 
