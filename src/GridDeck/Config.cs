@@ -13,6 +13,10 @@ public class AppConfig
     public List<CellConfig> Cells { get; set; } = new();
     public WindowConfig Window { get; set; } = new();
     public bool HardwareDecode { get; set; } = true;
+    /// 關閉顯示卡加速（畫面黑掉、整台卡死時開；改用 CPU 畫，要重開 GridDeck 才生效）
+    public bool DisableGpu { get; set; }
+    /// 省記憶體模式：每一格都請 WebView2 盡量少用記憶體（不用重開）
+    public bool LowMemory { get; set; } = true;
     public HotkeyConfig Hotkeys { get; set; } = new();
     public UpdateConfig Update { get; set; } = new();
     /// 每一組（3060／1060／all…）各自記住自己的排法、行列
@@ -131,6 +135,8 @@ public class CellConfig
     public bool Enabled { get; set; } = true;
     /// 主控列「網址」下拉換網址時，這格要不要跟著換
     public bool FollowPreset { get; set; } = true;
+    /// 這格的網路限速（KB/s），0＝不限。網速變慢時，多數影片播放器會自己換低畫質
+    public int ThrottleKBps { get; set; }
     /// 這格的自動點擊腳本
     public ClickerConfig Clicker { get; set; } = new();
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }

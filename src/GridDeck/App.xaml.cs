@@ -52,13 +52,17 @@ public partial class App : Application
     }
 
     /// 每個「身分」一個 WebView2 資料夾（cookie、登入、PIN 各自記住）。同一身分的格子共用同一個環境。
-    public static Task<CoreWebView2Environment> GetEnvironment(string profile, bool hardwareDecode)
+    public static Task<CoreWebView2Environment> GetEnvironment(string profile, AppConfig app)
     {
         if (!Envs.TryGetValue(profile, out var task))
         {
             var folder = Path.Combine(ConfigStore.ProfilesDir, SafeName(profile));
             Directory.CreateDirectory(folder);
-            var args = hardwareDecode ? null : "--disable-accelerated-video-decode";
+            var list = new List<string>();
+            if (!app.HardwareDecode) list.Add("--disable-accelerated-video-decode");
+            if (app.DisableGpu) { list.Add("--disable-gpu"); list.Add("--disable-gpu-compositing"); }
+            if (app.LowMemory) { list.Add("--disable-background-networking"); list.Add("--disable-component-update"); }
+            var args = list.Count == 0 ? null : string.Join(" ", list);
             var opts = new CoreWebView2EnvironmentOptions(args);
             task = CoreWebView2Environment.CreateAsync(null, folder, opts);
             Envs[profile] = task;

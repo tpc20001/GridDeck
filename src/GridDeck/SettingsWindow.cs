@@ -27,6 +27,7 @@ public class SettingsWindow : Window
         public string Popup { get; set; }
         public bool Enabled { get; set; }
         public bool Follow { get; set; }
+        public int Throttle { get; set; }
     }
 
     static readonly string[] PopupModes = { "window", "external", "same", "block" };
@@ -36,7 +37,7 @@ public class SettingsWindow : Window
     readonly ObservableCollection<Row> _rows = new();
     readonly DataGrid _grid;
     readonly TextBox _gap, _gapColor;
-    readonly CheckBox _hw, _strip;
+    readonly CheckBox _hw, _strip, _gpu, _lowMem;
 
     public SettingsWindow(MainWindow main, AppConfig cfg, string focusId)
     {
@@ -66,6 +67,7 @@ public class SettingsWindow : Window
         ProfileColumn();
         Check("啟用", nameof(Row.Enabled));
         Check("跟著換網址", nameof(Row.Follow));
+        Text("限速 KB/s（0＝不限）", nameof(Row.Throttle), 110);
         Check("靜音", nameof(Row.Muted));
         Check("自動暫停影片", nameof(Row.AutoPause));
         Text("自動重新整理（分）", nameof(Row.AutoRefresh), 90);
@@ -95,6 +97,10 @@ public class SettingsWindow : Window
         look.Children.Add(_strip);
         _hw = new CheckBox { Content = "硬體解碼影片（舊顯卡有問題再關；重開生效）", IsChecked = cfg.HardwareDecode, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         look.Children.Add(_hw);
+        _gpu = new CheckBox { Content = "關閉顯示卡加速（畫面黑掉、卡死時勾；重開生效）", IsChecked = cfg.DisableGpu, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        look.Children.Add(_gpu);
+        _lowMem = new CheckBox { Content = "省記憶體模式", IsChecked = cfg.LowMemory, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        look.Children.Add(_lowMem);
 
         var hint = new TextBlock
         {
@@ -186,7 +192,7 @@ public class SettingsWindow : Window
         Groups = string.Join(",", c.Group ?? new()),
         ZoomPct = (int)Math.Round(c.Zoom * 100), Profile = c.Profile,
         Muted = c.Muted, AutoPause = c.AutoPauseMedia, AutoRefresh = c.AutoRefreshMinutes,
-        Retry = c.RetrySeconds, Popup = c.Popup, Enabled = c.Enabled, Follow = c.FollowPreset,
+        Retry = c.RetrySeconds, Popup = c.Popup, Enabled = c.Enabled, Follow = c.FollowPreset, Throttle = c.ThrottleKBps,
     };
 
     void AddRow()
@@ -246,6 +252,7 @@ public class SettingsWindow : Window
             c.Popup = PopupModes.Contains(r.Popup) ? r.Popup : "window";
             c.Enabled = r.Enabled;
             c.FollowPreset = r.Follow;
+            c.ThrottleKBps = Math.Clamp(r.Throttle, 0, 100000);
             n.Cells.Add(c);
         }
         // 順序：設定畫面裡的順序就是新的格子順序
@@ -254,6 +261,8 @@ public class SettingsWindow : Window
         n.Layout.GapColor = string.IsNullOrWhiteSpace(_gapColor.Text) ? "#3A3A3A" : _gapColor.Text.Trim();
         n.Layout.StatusStrip = _strip.IsChecked == true;
         n.HardwareDecode = _hw.IsChecked == true;
+        n.DisableGpu = _gpu.IsChecked == true;
+        n.LowMemory = _lowMem.IsChecked == true;
         _main.ApplyConfig(n);
         Close();
     }

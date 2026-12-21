@@ -162,12 +162,12 @@ public sealed class Cell : IDisposable
         return b;
     }
 
-    public async Task InitAsync(bool hardwareDecode)
+    public async Task InitAsync(AppConfig app)
     {
         try
         {
             SetStatus(CellStatus.Loading);
-            var env = await App.GetEnvironment(Cfg.Profile, hardwareDecode);
+            var env = await App.GetEnvironment(Cfg.Profile, app);
             if (_disposed) return;
             await _web.EnsureCoreWebView2Async(env);
             if (_disposed) return;
@@ -194,7 +194,7 @@ public sealed class Cell : IDisposable
         if (Cfg.AutoPauseMedia)
             await core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.AutoPause);
 
-        core.NavigationStarting += (_, e) => { _lastUri = e.Uri; SetStatus(CellStatus.Loading); };
+        core.NavigationStarting += (_, e) => { _lastUri = e.Uri; SetStatus(CellStatus.Loading); _ = ApplyThrottle(); };
         core.NavigationCompleted += (_, e) =>
         {
             if (e.IsSuccess) { SetStatus(CellStatus.Ok); _retryTimer.Stop(); return; }
@@ -403,12 +403,33 @@ public sealed class Cell : IDisposable
         ApplyHidden();
     }
 
+    /// 網路限速：讓這格以為網路很慢，影片播放器多半會自己換低畫質（0＝不限）
+    public async Task ApplyThrottle()
+    {
+        var core = _web.CoreWebView2;
+        if (core == null) return;
+        try
+        {
+            var kb = Math.Max(0, Cfg.ThrottleKBps);
+            if (kb == 0 && !_throttled) return;
+            await core.CallDevToolsProtocolMethodAsync("Network.enable", "{}");
+            var down = kb > 0 ? kb * 1024 : -1;
+            await core.CallDevToolsProtocolMethodAsync("Network.emulateNetworkConditions",
+                $"{{\"offline\":false,\"latency\":0,\"downloadThroughput\":{down},\"uploadThroughput\":-1}}");
+            _throttled = kb > 0;
+        }
+        catch (Exception ex) { Log.Write($"[{Id}] 限速設定失敗：{ex.Message}"); }
+    }
+    bool _throttled;
+
+    public void RefreshMemoryMode() => ApplyHidden();
+
     void ApplyHidden()
     {
         try
         {
             if (_web.CoreWebView2 != null)
-                _web.CoreWebView2.MemoryUsageTargetLevel = _hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+                _web.CoreWebView2.MemoryUsageTargetLevel = _hidden || _main.Cfg.LowMemory ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
         }
         catch { }
     }
@@ -417,7 +438,10 @@ public sealed class Cell : IDisposable
     public void Update(CellConfig n)
     {
         var urlChanged = !string.Equals(n.Url, Cfg.Url, StringComparison.Ordinal);
+        var throttleChanged = n.ThrottleKBps != Cfg.ThrottleKBps;
         Cfg = n;
+        if (throttleChanged) _ = ApplyThrottle();
+        ApplyHidden();
         ApplyZoom();
         SetMuted(n.Muted, false);
         SetupAutoRefresh();

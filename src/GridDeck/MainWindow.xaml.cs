@@ -82,7 +82,7 @@ public partial class MainWindow : Window
             var cell = new Cell(this, cfg);
             _cells[cfg.Id] = cell;
             Host.Children.Add(cell.Root);
-            _ = cell.InitAsync(Cfg.HardwareDecode);
+            _ = cell.InitAsync(Cfg);
         }
     }
 
@@ -637,7 +637,7 @@ public partial class MainWindow : Window
     {
         foreach (var w in _clickerWins.Values.ToList()) { try { w.Close(); } catch { } }
         ConfigStore.Normalize(n);
-        bool hwChanged = n.HardwareDecode != Cfg.HardwareDecode;
+        bool hwChanged = n.HardwareDecode != Cfg.HardwareDecode || n.DisableGpu != Cfg.DisableGpu;
         // 身分或「自動暫停影片」變了的格子要重建（這兩個只在建立時生效）
         foreach (var oc in Cfg.Cells)
         {
@@ -652,7 +652,7 @@ public partial class MainWindow : Window
         RefreshCombos();
         ApplyLayout();
         ConfigStore.Save(Cfg);
-        if (hwChanged) MessageBox.Show(this, "「硬體解碼」要重開 GridDeck 才會生效。", "GridDeck");
+        if (hwChanged) MessageBox.Show(this, "「硬體解碼」「關閉顯示卡加速」要關掉 GridDeck 再打開才會生效。", "GridDeck");
     }
 
     public void ReloadFromFile() => ApplyConfig(ConfigStore.Load());
