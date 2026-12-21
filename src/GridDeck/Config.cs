@@ -17,6 +17,8 @@ public class AppConfig
     public bool DisableGpu { get; set; }
     /// 省記憶體模式：每一格都請 WebView2 盡量少用記憶體（不用重開）
     public bool LowMemory { get; set; } = true;
+    /// 「輪流點擊」用哪一種：deal＝🃏 發牌、turn＝🔁 一格一輪（選了只是選好，要按開始才跑）
+    public string TurnMode { get; set; } = "deal";
     public HotkeyConfig Hotkeys { get; set; } = new();
     public UpdateConfig Update { get; set; } = new();
     /// 每一組（3060／1060／all…）各自記住自己的排法、行列

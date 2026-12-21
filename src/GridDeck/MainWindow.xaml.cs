@@ -60,6 +60,7 @@ public partial class MainWindow : Window
             if (Cfg.Layout.BarCollapsed) CollapseBar(true);
             _hoverTimer.Start();
             StartUpdateChecks();
+            RefreshDealLabel();
         };
         Closing += (_, _) => OnClosingSave();
         LocationChanged += (_, _) => HideAllBars();
@@ -490,16 +491,34 @@ public partial class MainWindow : Window
 
     bool AnyClicking => _cells.Values.Any(c => c.Clicker?.Running == true);
 
+    ClickDealer.Kind TurnKind => Cfg.TurnMode == "turn" ? ClickDealer.Kind.Turn : ClickDealer.Kind.Deal;
+
+    /// 按了才開始（跑的時候再按＝停止）
     void BtnDealAll_Click(object sender, RoutedEventArgs e)
     {
         if (AnyClicking) { foreach (var c in _cells.Values) c.Clicker?.Stop(); ClickDealer.End(); return; }
-        var menu = new ContextMenu { PlacementTarget = BtnDealAll, Placement = PlacementMode.Bottom };
-        var deal = new MenuItem { Header = "🃏 發牌：一下一下輪流（四格數字一起往上加）" };
-        deal.Click += (_, _) => StartTurns(ClickDealer.Kind.Deal);
-        var turn = new MenuItem { Header = "🔁 一格一輪：第一格跑完一輪，換下一格" };
-        turn.Click += (_, _) => StartTurns(ClickDealer.Kind.Turn);
+        StartTurns(TurnKind);
+    }
+
+    /// ▾ 只是選模式，不會開始
+    void BtnDealMode_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = BtnDealMode, Placement = PlacementMode.Bottom };
+        var deal = new MenuItem { Header = "🃏 發牌：一下一下輪流（四格數字一起往上加）", IsCheckable = true, IsChecked = TurnKind == ClickDealer.Kind.Deal };
+        deal.Click += (_, _) => { Cfg.TurnMode = "deal"; RefreshDealLabel(); SaveSoon(); };
+        var turn = new MenuItem { Header = "🔁 一格一輪：第一格跑完一輪，換下一格", IsCheckable = true, IsChecked = TurnKind == ClickDealer.Kind.Turn };
+        turn.Click += (_, _) => { Cfg.TurnMode = "turn"; RefreshDealLabel(); SaveSoon(); };
         menu.Items.Add(deal); menu.Items.Add(turn);
         menu.IsOpen = true;
+    }
+
+    void RefreshDealLabel()
+    {
+        bool any = AnyClicking;
+        BtnDealAll.Content = !any
+            ? (TurnKind == ClickDealer.Kind.Deal ? "▶ 開始發牌" : "▶ 開始一格一輪")
+            : ClickDealer.On ? (ClickDealer.Mode == ClickDealer.Kind.Deal ? "■ 停止發牌" : "■ 停止一格一輪") : "■ 全部停止";
+        BtnDealMode.IsEnabled = !any;   // 跑的時候不能換模式
     }
 
     void StartTurns(ClickDealer.Kind kind)
@@ -526,7 +545,7 @@ public partial class MainWindow : Window
         bool any = AnyClicking;
         if (!any && ClickRunner.Intervening) ClickRunner.Intervening = false;
         BtnClickAll.Content = !any ? "🖱 全部開始點擊" : ClickRunner.Intervening ? "✋ 介入中（Ctrl+G 繼續）" : "■ 全部停止點擊（Ctrl+G 介入）";
-        BtnDealAll.Content = !any ? "🃏 輪流點擊 ▾" : ClickDealer.On ? (ClickDealer.Mode == ClickDealer.Kind.Deal ? "■ 停止發牌輪流" : "■ 停止一格一輪") : "■ 全部停止";
+        RefreshDealLabel();
         UpdateHotkey(any);
         foreach (var w in _clickerWins.Values) w.RefreshState();
     }
@@ -948,7 +967,7 @@ public partial class MainWindow : Window
         var btnBorder = new SolidColorBrush(light ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromRgb(0x48, 0x48, 0x48));
         Bar.Background = barBg;
         LblLayout.Foreground = fg; LblGroup.Foreground = fg; LblUrl.Foreground = fg; LblVersion.Foreground = fg;
-        foreach (var b in new[] { BtnRefreshAll, BtnAddCell, BtnPauseAll, BtnMuteAll, BtnClickAll, BtnDealAll, BtnVault, BtnUpdate, BtnFull, BtnSettings, BtnCollapse })
+        foreach (var b in new[] { BtnRefreshAll, BtnAddCell, BtnPauseAll, BtnMuteAll, BtnClickAll, BtnDealAll, BtnDealMode, BtnVault, BtnUpdate, BtnFull, BtnSettings, BtnCollapse })
         {
             b.Background = btnBg; b.Foreground = fg; b.BorderBrush = btnBorder; b.Padding = new Thickness(8, 2, 8, 2);
         }

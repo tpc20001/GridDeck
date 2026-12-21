@@ -33,8 +33,10 @@
                     <Button x:Name="BtnMuteAll" Content="🔇 全部靜音" Margin="6,0,0,0" Click="BtnMuteAll_Click"/>
                     <Button x:Name="BtnClickAll" Content="🖱 全部開始點擊" Margin="12,0,0,0" Click="BtnClickAll_Click"
                             ToolTip="有設步驟的格子一起開始自動點擊；執行中再按＝全部停止。Ctrl+G：介入／繼續"/>
-                    <Button x:Name="BtnDealAll" Content="🃏 輪流點擊 ▾" Margin="6,0,0,0" Click="BtnDealAll_Click"
-                            ToolTip="發牌式輪流：同一時間只有一格在點，第一格點一下換第二格…，四格數字一起平均往上加"/>
+                    <Button x:Name="BtnDealAll" Content="▶ 開始發牌" Margin="6,0,0,0" Click="BtnDealAll_Click"
+                            ToolTip="輪流點擊：同一時間只有一格在點。按這顆才開始；要換模式按旁邊的 ▾"/>
+                    <Button x:Name="BtnDealMode" Content="▾" Width="22" Margin="0" Click="BtnDealMode_Click"
+                            ToolTip="選輪流方式：🃏 發牌（一下一下輪流）或 🔁 一格一輪。選了不會開始"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                     <TextBlock x:Name="LblVersion" Text="V?" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="GridDeck 版本"/>
