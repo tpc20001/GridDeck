@@ -43,6 +43,10 @@ public partial class App : Application
         Log.Cleanup();
         Log.Write("GridDeck 啟動 " + typeof(App).Assembly.GetName().Version);
 
+        // GridDeck 自己的介面（工具列、編號、計數器）用 CPU 畫：顯示卡驅動重置時 WPF 不會整個被關掉。
+        // 網頁（WebView2）是另外的程式，還是用顯示卡畫，遊戲不受影響。
+        System.Windows.Media.RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
+
         var win = new MainWindow();
         MainWindow = win;
         win.Show();
@@ -82,6 +86,12 @@ public partial class App : Application
             Envs[profile] = task;
         }
         return task;
+    }
+
+    /// 瀏覽器整個結束時，把這個身分的環境丟掉，下次建立格子會重開一個新的
+    public static void ForgetEnvironment(string profile)
+    {
+        if (profile != null) Envs.Remove(profile);
     }
 
     public static string SafeName(string s)

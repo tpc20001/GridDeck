@@ -254,6 +254,16 @@ public sealed class Cell : IDisposable
         {
             SetStatus(CellStatus.Error);
             Log.Write($"[{Id}] 網頁程序當掉：{e.ProcessFailedKind} {e.Reason} 結束碼 {e.ExitCode}");
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                // 整個瀏覽器都結束了：這格的網頁已經不能用，請主視窗把這格重建（計數保留）
+                _main.RebuildCellSoon(Id, Cfg.Profile, ClickCount);
+                return;
+            }
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+            {
+                try { core.Reload(); Log.Write($"[{Id}] 網頁重新載入"); return; } catch { }
+            }
             ScheduleRetry();
         };
         core.NewWindowRequested += OnNewWindow;
@@ -529,6 +539,12 @@ public sealed class Cell : IDisposable
     public void AddCount()
     {
         ClickCount = ClickCount >= 99999 ? 0 : ClickCount + 1;
+        _countText.Text = ClickCount.ToString("00000");
+    }
+
+    public void SetCount(int n)
+    {
+        ClickCount = Math.Clamp(n, 0, 99999);
         _countText.Text = ClickCount.ToString("00000");
     }
 

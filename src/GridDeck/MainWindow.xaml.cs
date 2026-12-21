@@ -64,7 +64,14 @@ public partial class MainWindow : Window
         };
         Closing += (_, _) => OnClosingSave();
         LocationChanged += (_, _) => HideAllBars();
-        StateChanged += (_, _) => { Log.Write($"視窗狀態：{WindowState}"); HideAllBars(); BeginWindowTransition(); };
+        StateChanged += (_, _) =>
+        {
+            Log.Write($"視窗狀態：{WindowState}");
+            bool fromMin = _prevState == WindowState.Minimized;
+            _prevState = WindowState;
+            HideAllBars();
+            BeginWindowTransition(fromMin);
+        };
         Deactivated += (_, _) => { foreach (var c in _cells.Values) c.HideBarSoon(); };
         PreviewKeyDown += OnPreviewKeyDown;
     }
@@ -654,14 +661,45 @@ public partial class MainWindow : Window
     DispatcherTimer _transitionTimer;
     int _restoreIndex;
 
-    void BeginWindowTransition()
+    WindowState _prevState = WindowState.Normal;
+    int _restoreGapMs = 150;
+
+    /// fromMinimized：從縮到最小打開回來。這時顯示卡最容易卡住，所以多等一點、一格一格慢慢放回來
+    void BeginWindowTransition(bool fromMinimized = false)
     {
         foreach (var c in _cells.Values) c.SetSuspended(true);
         _transitionTimer ??= CreateTransitionTimer();
         _restoreIndex = 0;
+        _restoreGapMs = fromMinimized ? 300 : 150;
         _transitionTimer.Stop();
-        _transitionTimer.Interval = TimeSpan.FromMilliseconds(400);   // 等視窗動畫跑完
+        _transitionTimer.Interval = TimeSpan.FromMilliseconds(fromMinimized ? 1200 : 400);   // 等視窗動畫跑完
         _transitionTimer.Start();
+    }
+
+    // ---- 某一格的瀏覽器整個結束（例如顯示卡驅動重置）：自動把那一格重建
+    readonly Dictionary<string, DateTime> _lastRebuild = new(StringComparer.OrdinalIgnoreCase);
+
+    public void RebuildCellSoon(string id, string profile, int count)
+    {
+        Dispatcher.BeginInvoke(new Action(async () =>
+        {
+            if (_lastRebuild.TryGetValue(id, out var t) && DateTime.Now - t < TimeSpan.FromSeconds(30))
+            {
+                Log.Write($"[{id}] 30 秒內又當掉，先不重建（請手動重新整理）");
+                return;
+            }
+            _lastRebuild[id] = DateTime.Now;
+            await Task.Delay(2000);   // 等瀏覽器的程序都收乾淨
+            if (!_cells.ContainsKey(id)) return;
+            Log.Write($"[{id}] 瀏覽器結束了，自動重建這一格");
+            if (_clickerWins.TryGetValue(id, out var w)) { try { w.Close(); } catch { } }
+            App.ForgetEnvironment(profile);
+            RemoveCell(id);
+            BuildCells();
+            if (_cells.TryGetValue(id, out var c)) c.SetCount(count);
+            ApplyLayout();
+            OnClickerChanged();
+        }));
     }
 
     DispatcherTimer CreateTransitionTimer()
@@ -670,7 +708,7 @@ public partial class MainWindow : Window
         t.Tick += (_, _) =>
         {
             var list = _cells.Values.ToList();
-            if (_restoreIndex < list.Count) { list[_restoreIndex++].SetSuspended(false); t.Interval = TimeSpan.FromMilliseconds(150); }
+            if (_restoreIndex < list.Count) { list[_restoreIndex++].SetSuspended(false); t.Interval = TimeSpan.FromMilliseconds(_restoreGapMs); }
             if (_restoreIndex >= list.Count) { t.Stop(); RepositionAllMarkers(); }
         };
         return t;
@@ -710,7 +748,7 @@ public partial class MainWindow : Window
     {
         foreach (var w in _clickerWins.Values.ToList()) { try { w.Close(); } catch { } }
         ConfigStore.Normalize(n);
-        bool hwChanged = n.HardwareDecode != Cfg.HardwareDecode || n.DisableGpu != Cfg.DisableGpu;
+        bool hwChanged = n.HardwareDecode != Cfg.HardwareDecode || n.DisableGpu != Cfg.DisableGpu || n.KeepRunning != Cfg.KeepRunning;
         // 身分或「自動暫停影片」變了的格子要重建（這兩個只在建立時生效）
         foreach (var oc in Cfg.Cells)
         {
@@ -725,7 +763,7 @@ public partial class MainWindow : Window
         RefreshCombos();
         ApplyLayout();
         ConfigStore.Save(Cfg);
-        if (hwChanged) MessageBox.Show(this, "「硬體解碼」「關閉顯示卡加速」要關掉 GridDeck 再打開才會生效。", "GridDeck");
+        if (hwChanged) MessageBox.Show(this, "「硬體解碼」「關閉顯示卡加速」「縮小時照常跑」要關掉 GridDeck 再打開才會生效。", "GridDeck");
     }
 
     public void ReloadFromFile() => ApplyConfig(ConfigStore.Load());
