@@ -29,7 +29,9 @@ public class AppConfig
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
 }
 
-/// 自動點擊：一連串步驟，跑幾輪
+/// 自動點擊：一連串步驟，跑幾輪。
+/// 上面這幾個欄位（Steps、Rounds…）是「目前使用中的方案」，執行就照它跑；
+/// Schemes 存所有方案（方案一、方案二…），切換時把目前的存回去、再載入另一套。
 public class ClickerConfig
 {
     public List<ClickStep> Steps { get; set; } = new();
@@ -41,11 +43,91 @@ public class ClickerConfig
     public int JitterPx { get; set; }
     /// 每段等待時間隨機 ± 幾 %（0＝不隨機）
     public int JitterPct { get; set; }
+    /// 所有存起來的方案
+    public List<ClickScheme> Schemes { get; set; } = new();
+    /// 目前使用中的方案名稱
+    public string ActiveScheme { get; set; } = "";
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
 
-    public ClickerConfig Clone() => new()
+    [JsonIgnore] public ClickScheme Active => Schemes?.FirstOrDefault(x => x.Name == ActiveScheme);
+
+    /// 第一次用：把現在這套變成「方案一」
+    public void EnsureSchemes()
     {
-        Steps = (Steps ?? new()).Select(x => x.Clone()).ToList(),
+        Steps ??= new();
+        Schemes ??= new();
+        Schemes.RemoveAll(x => x == null || string.IsNullOrWhiteSpace(x.Name));
+        if (Schemes.Count == 0) { Schemes.Add(new ClickScheme { Name = "方案一" }); ActiveScheme = "方案一"; }
+        if (Active == null) ActiveScheme = Schemes[0].Name;
+        SyncActive();
+    }
+
+    /// 把目前使用中的設定存回它的方案
+    public void SyncActive()
+    {
+        var a = Active;
+        if (a == null) return;
+        a.Steps = Steps; a.Rounds = Rounds; a.RoundGap = RoundGap; a.JitterPx = JitterPx; a.JitterPct = JitterPct;
+    }
+
+    /// 切到另一個方案（目前的先存好）
+    public void Load(string name)
+    {
+        SyncActive();
+        var s = Schemes.FirstOrDefault(x => x.Name == name);
+        if (s == null) return;
+        ActiveScheme = s.Name;
+        Steps = s.Steps ??= new();
+        Rounds = s.Rounds; RoundGap = s.RoundGap; JitterPx = s.JitterPx; JitterPct = s.JitterPct;
+    }
+
+    /// 目前這套另存一份（深拷貝）
+    public ClickScheme Snapshot(string name) => new()
+    {
+        Name = name, Steps = (Steps ?? new()).Select(x => x.Clone()).ToList(),
+        Rounds = Rounds, RoundGap = RoundGap, JitterPx = JitterPx, JitterPct = JitterPct,
+    };
+
+    /// 從別格複製來的方案：同名的蓋掉，沒有就新增，並切到它
+    public void ImportScheme(ClickScheme s)
+    {
+        EnsureSchemes();
+        var copy = s.Clone();
+        Schemes.RemoveAll(x => x.Name == copy.Name);
+        Schemes.Add(copy);
+        ActiveScheme = copy.Name;
+        Steps = copy.Steps; Rounds = copy.Rounds; RoundGap = copy.RoundGap; JitterPx = copy.JitterPx; JitterPct = copy.JitterPct;
+    }
+
+    public ClickerConfig Clone()
+    {
+        SyncActive();
+        var c = new ClickerConfig
+        {
+            Steps = (Steps ?? new()).Select(x => x.Clone()).ToList(),
+            Rounds = Rounds, RoundGap = RoundGap, JitterPx = JitterPx, JitterPct = JitterPct,
+            Schemes = (Schemes ?? new()).Select(x => x.Clone()).ToList(),
+            ActiveScheme = ActiveScheme,
+        };
+        if (c.Active != null) c.Active.Steps = c.Steps;   // 使用中的方案跟上面同一份
+        return c;
+    }
+}
+
+/// 一套點擊設定（方案）
+public class ClickScheme
+{
+    public string Name { get; set; } = "";
+    public List<ClickStep> Steps { get; set; } = new();
+    public int Rounds { get; set; }
+    public double RoundGap { get; set; }
+    public int JitterPx { get; set; }
+    public int JitterPct { get; set; }
+    [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
+
+    public ClickScheme Clone() => new()
+    {
+        Name = Name, Steps = (Steps ?? new()).Select(x => x.Clone()).ToList(),
         Rounds = Rounds, RoundGap = RoundGap, JitterPx = JitterPx, JitterPct = JitterPct,
     };
 }
@@ -308,6 +390,7 @@ public static class ConfigStore
             c.Clicker ??= new();
             c.Clicker.Steps ??= new();
             c.Clicker.Steps.RemoveAll(x => x == null);
+            c.Clicker.EnsureSchemes();
         }
     }
 

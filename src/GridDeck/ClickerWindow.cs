@@ -33,6 +33,8 @@ public class ClickerWindow : Window
     readonly Cell _cell;
     readonly DataGrid _grid;
     readonly TextBox _rounds, _gap, _jpx, _jpct;
+    readonly ComboBox _scheme;
+    bool _schemeLoading;
     readonly Button _run;
     readonly TextBlock _state, _estimate;
     readonly System.Windows.Threading.DispatcherTimer _tick;
@@ -56,6 +58,23 @@ public class ClickerWindow : Window
                    "開始後這格會鎖住，你的滑鼠點不進去；要自己操作按 Ctrl+G 介入，再按一次 Ctrl+G 繼續。",
         };
         DockPanel.SetDock(tip, Dock.Top);
+
+        // ---- 方案：每格可以存好幾套，切換用
+        Cfg.EnsureSchemes();
+        var schemeBar = new WrapPanel { Margin = new Thickness(8, 2, 8, 2) };
+        schemeBar.Children.Add(new TextBlock { Text = "方案：", VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold });
+        _scheme = new ComboBox { Width = 160, Margin = new Thickness(0, 4, 8, 0) };
+        _scheme.SelectionChanged += (_, _) => SwitchScheme();
+        schemeBar.Children.Add(_scheme);
+        schemeBar.Children.Add(Btn("＋ 另存新方案", NewScheme));
+        schemeBar.Children.Add(Btn("改名", RenameScheme));
+        schemeBar.Children.Add(Btn("刪除這個方案", DeleteScheme));
+        schemeBar.Children.Add(new TextBlock
+        {
+            Text = "（每個方案各自記住步驟、輪數；切換前會自動存好目前這套）", Foreground = Brushes.DimGray,
+            VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 4, 0, 0),
+        });
+        DockPanel.SetDock(schemeBar, Dock.Top);
 
         // ---- 步驟表
         _grid = new DataGrid
@@ -121,6 +140,7 @@ public class ClickerWindow : Window
 
         var root = new DockPanel();
         root.Children.Add(tip);
+        root.Children.Add(schemeBar);
         root.Children.Add(bottom);
         root.Children.Add(opts);
         root.Children.Add(stepBtns);
@@ -133,6 +153,8 @@ public class ClickerWindow : Window
         _tick.Start();
         Loaded += (_, _) =>
         {
+            FillSchemes();
+            Title = $"🖱 自動點擊：{_cell.Cfg.Name}　—　{Cfg.ActiveScheme}";
             if (Cfg.Steps.Count == 0) AddStep();
             _cell.Clicker.ShowMarkers(() => { _grid.Items.Refresh(); _main.SaveSoon(); });
             RefreshState();
@@ -253,6 +275,98 @@ public class ClickerWindow : Window
             s.PostDelay = Math.Max(0, s.PostDelay);
         }
         if (_cell.Clicker.MarkersShown) _cell.Clicker.ShowMarkers(() => { _grid.Items.Refresh(); _main.SaveSoon(); });
+        Cfg.SyncActive();
+        _main.SaveSoon();
+    }
+
+    // ---------------------------------------------------------------- 方案
+    void FillSchemes()
+    {
+        _schemeLoading = true;
+        _scheme.Items.Clear();
+        foreach (var s in Cfg.Schemes) _scheme.Items.Add(s.Name);
+        _scheme.SelectedItem = Cfg.ActiveScheme;
+        _schemeLoading = false;
+    }
+
+    bool BlockIfRunning()
+    {
+        if (!_cell.Clicker.Running) return false;
+        MessageBox.Show(this, "這格正在跑，先按「■ 停止這格」再換方案。", "GridDeck");
+        return true;
+    }
+
+    /// 切換後把表格、輪數那些欄位、格子上的圓點都換成那一套
+    void ShowScheme()
+    {
+        _rounds.Text = Cfg.Rounds.ToString();
+        _gap.Text = Cfg.RoundGap.ToString();
+        _jpx.Text = Cfg.JitterPx.ToString();
+        _jpct.Text = Cfg.JitterPct.ToString();
+        Reload();
+        UpdateEstimate();
+        Title = $"🖱 自動點擊：{_cell.Cfg.Name}　—　{Cfg.ActiveScheme}";
+    }
+
+    void SwitchScheme()
+    {
+        if (_schemeLoading || _scheme.SelectedItem is not string name || name == Cfg.ActiveScheme) return;
+        if (BlockIfRunning()) { FillSchemes(); return; }
+        Changed();          // 目前這套先存好
+        Cfg.Load(name);
+        ShowScheme();
+        _main.SaveSoon();
+    }
+
+    string AskName(string title, string value)
+    {
+        var name = InputBox.Ask(this, title, "方案名稱：", value)?.Trim();
+        if (string.IsNullOrEmpty(name)) return null;
+        if (Cfg.Schemes.Any(x => x.Name == name)) { MessageBox.Show(this, $"已經有「{name}」了，換個名字。", "GridDeck"); return null; }
+        return name;
+    }
+
+    void NewScheme()
+    {
+        if (BlockIfRunning()) return;
+        Changed();
+        var name = AskName("另存新方案", $"方案{Cfg.Schemes.Count + 1}");
+        if (name == null) return;
+        var s = Cfg.Snapshot(name);       // 從目前這套複製一份，再自己改
+        Cfg.Schemes.Add(s);
+        Cfg.Load(name);
+        FillSchemes();
+        ShowScheme();
+        _main.SaveSoon();
+    }
+
+    void RenameScheme()
+    {
+        var a = Cfg.Active;
+        if (a == null) return;
+        var name = AskName("改名", a.Name);
+        if (name == null) return;
+        a.Name = name; Cfg.ActiveScheme = name;
+        FillSchemes();
+        ShowScheme();
+        _main.SaveSoon();
+    }
+
+    void DeleteScheme()
+    {
+        if (BlockIfRunning()) return;
+        if (Cfg.Schemes.Count <= 1) { MessageBox.Show(this, "只剩這一個方案，不能刪。", "GridDeck"); return; }
+        var a = Cfg.Active;
+        if (a == null) return;
+        if (MessageBox.Show(this, $"刪除方案「{a.Name}」？（其他方案不受影響）", "GridDeck", MessageBoxButton.YesNo) != MessageBoxResult.Yes) return;
+        Cfg.Schemes.Remove(a);
+        Cfg.ActiveScheme = "";
+        var next = Cfg.Schemes[0];
+        Cfg.ActiveScheme = next.Name;
+        Cfg.Steps = next.Steps ??= new();
+        Cfg.Rounds = next.Rounds; Cfg.RoundGap = next.RoundGap; Cfg.JitterPx = next.JitterPx; Cfg.JitterPct = next.JitterPct;
+        FillSchemes();
+        ShowScheme();
         _main.SaveSoon();
     }
 
@@ -322,11 +436,12 @@ public class ClickerWindow : Window
             FontFamily = FontFamily,
         };
         var sp = new StackPanel { Margin = new Thickness(14) };
-        sp.Children.Add(new TextBlock { Text = $"把「{_cell.Cfg.Name}」的 {Cfg.Steps.Count} 個步驟複製到：", Margin = new Thickness(0, 0, 0, 8) });
+        sp.Children.Add(new TextBlock { Text = $"把「{_cell.Cfg.Name}」的方案「{Cfg.ActiveScheme}」（{Cfg.Steps.Count} 個步驟）複製到：", Margin = new Thickness(0, 0, 0, 8) });
         var boxes = new List<(CheckBox box, Cell cell)>();
         foreach (var c in others)
         {
-            var cb = new CheckBox { Content = c.Cfg.Name + (c.Cfg.Clicker?.Steps?.Count > 0 ? $"（會蓋掉它原本的 {c.Cfg.Clicker.Steps.Count} 步）" : ""), IsChecked = true, Margin = new Thickness(0, 2, 0, 2) };
+            var sameName = c.Cfg.Clicker?.Schemes?.Any(x => x.Name == Cfg.ActiveScheme) == true;
+            var cb = new CheckBox { Content = c.Cfg.Name + (sameName ? $"（它也有「{Cfg.ActiveScheme}」，會被蓋掉；它的其他方案保留）" : "（新增成它的一個方案）"), IsChecked = true, Margin = new Thickness(0, 2, 0, 2) };
             sp.Children.Add(cb);
             boxes.Add((cb, c));
         }
@@ -350,7 +465,7 @@ public class ClickerWindow : Window
             if (box.IsChecked != true) continue;
             bool wasRunning = c.Clicker.Running;
             c.Clicker.Stop();
-            c.Cfg.Clicker = Cfg.Clone();
+            (c.Cfg.Clicker ??= new()).ImportScheme(Cfg.Snapshot(Cfg.ActiveScheme));
             n++;
             if (wasRunning) Log.Write($"[{c.Id}] 自動點擊被新設定取代，已停止");
         }
