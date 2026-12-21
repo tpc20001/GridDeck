@@ -63,7 +63,7 @@ public partial class MainWindow : Window
         };
         Closing += (_, _) => OnClosingSave();
         LocationChanged += (_, _) => HideAllBars();
-        StateChanged += (_, _) => HideAllBars();
+        StateChanged += (_, _) => { HideAllBars(); BeginWindowTransition(); };
         Deactivated += (_, _) => { foreach (var c in _cells.Values) c.HideBarSoon(); };
         PreviewKeyDown += OnPreviewKeyDown;
     }
@@ -604,8 +604,35 @@ public partial class MainWindow : Window
 
     void BtnFull_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
+    // ---- 最大化／還原／全螢幕：先藏網頁、切完再一格一格放回來
+    DispatcherTimer _transitionTimer;
+    int _restoreIndex;
+
+    void BeginWindowTransition()
+    {
+        foreach (var c in _cells.Values) c.SetSuspended(true);
+        _transitionTimer ??= CreateTransitionTimer();
+        _restoreIndex = 0;
+        _transitionTimer.Stop();
+        _transitionTimer.Interval = TimeSpan.FromMilliseconds(400);   // 等視窗動畫跑完
+        _transitionTimer.Start();
+    }
+
+    DispatcherTimer CreateTransitionTimer()
+    {
+        var t = new DispatcherTimer();
+        t.Tick += (_, _) =>
+        {
+            var list = _cells.Values.ToList();
+            if (_restoreIndex < list.Count) { list[_restoreIndex++].SetSuspended(false); t.Interval = TimeSpan.FromMilliseconds(150); }
+            if (_restoreIndex >= list.Count) { t.Stop(); RepositionAllMarkers(); }
+        };
+        return t;
+    }
+
     void ToggleFullscreen()
     {
+        BeginWindowTransition();
         if (!_fullscreen)
         {
             _preFullState = WindowState; _preFullStyle = WindowStyle;
@@ -768,6 +795,8 @@ public partial class MainWindow : Window
         _saveTimer.Stop();
         ConfigStore.Save(Cfg);
         UpdateHotkey(false);
+        _transitionTimer?.Stop();
+        foreach (var c in _cells.Values) c.SetSuspended(true);   // 先藏起來再關，關的時候比較不會卡
         foreach (var c in _cells.Values) c.Dispose();
         // auto 模式：新版已經下載好，關掉時換檔（下次打開就是新版）
         if (_stagedCmd != null && !_updatingNow) { try { Updater.Launch(_stagedCmd); } catch { } }

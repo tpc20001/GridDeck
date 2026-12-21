@@ -11,11 +11,18 @@ public class ClickerWindow : Window
 {
     class Opt { public string Code { get; set; } public string Text { get; set; } }
 
-    static readonly List<Opt> Buttons = new()
+    /// 「按什麼」只有一個選單：滑鼠三個鍵＋所有鍵盤按鍵，只能選一個
+    static readonly List<Opt> Inputs = BuildInputs();
+    static List<Opt> BuildInputs()
     {
-        new() { Code = "left", Text = "滑鼠左鍵" }, new() { Code = "right", Text = "滑鼠右鍵" },
-        new() { Code = "middle", Text = "滑鼠中鍵" }, new() { Code = "key", Text = "鍵盤按鍵" },
-    };
+        var l = new List<Opt>
+        {
+            new() { Code = "left", Text = "🖱 滑鼠左鍵" }, new() { Code = "right", Text = "🖱 滑鼠右鍵" },
+            new() { Code = "middle", Text = "🖱 滑鼠中鍵" },
+        };
+        foreach (var k in ClickRunner.KeyNames) l.Add(new() { Code = "key:" + k, Text = "⌨ 鍵盤 " + k });
+        return l;
+    }
     static readonly List<Opt> Modes = new()
     {
         new() { Code = "click", Text = "按一下" }, new() { Code = "double", Text = "按兩下" },
@@ -42,7 +49,8 @@ public class ClickerWindow : Window
         var tip = new TextBlock
         {
             Margin = new Thickness(10, 8, 10, 4), TextWrapping = TextWrapping.Wrap, Foreground = Brushes.DimGray,
-            Text = "格子上的紅色編號圓點＝每一步要點的位置，按住拖過去就好（從格子右下角算，視窗怎麼拉都跟著）。" +
+            Text = "時間全部用「秒」，可以填小數（0.3＝零點三秒）。灰色的欄位是目前這個動作用不到的。" +
+                   "格子上的紅色編號圓點＝每一步要點的位置，按住拖過去就好（從格子右下角算，視窗怎麼拉都跟著）。" +
                    "點擊和按鍵是 GridDeck 自己送進網頁的，不會動到你的滑鼠，中文輸入法也不影響。" +
                    "開始後這格會鎖住，你的滑鼠點不進去；要自己操作按 Ctrl+G 介入，再按一次 Ctrl+G 繼續。",
         };
@@ -60,24 +68,16 @@ public class ClickerWindow : Window
         _grid.CellEditEnding += (_, _) => Dispatcher.InvokeAsync(Changed, System.Windows.Threading.DispatcherPriority.Background);
         Check("啟用", nameof(ClickStep.Enabled));
         Text("名稱（例：下竿）", nameof(ClickStep.Name), 110);
-        Combo("按什麼", nameof(ClickStep.Button), Buttons, 90);
-        var keyCol = new DataGridComboBoxColumn
-        {
-            Header = "鍵盤按鍵", ItemsSource = ClickRunner.KeyNames, Width = 80,
-            TextBinding = new Binding(nameof(ClickStep.Key)) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged },
-        };
-        var editable = new Style(typeof(ComboBox));
-        editable.Setters.Add(new Setter(ComboBox.IsEditableProperty, true));
-        keyCol.EditingElementStyle = editable;
-        _grid.Columns.Add(keyCol);
+        Combo("按什麼（只能選一個）", nameof(ClickStep.Input), Inputs, 140);
         Combo("動作", nameof(ClickStep.Mode), Modes, 80);
         Text("開始前等（秒）", nameof(ClickStep.PreDelay), 95);
-        Text("連點次數", nameof(ClickStep.Count), 70);
-        Text("連點間隔（毫秒）", nameof(ClickStep.IntervalMs), 105);
-        Text("長按（毫秒）", nameof(ClickStep.HoldMs), 85);
+        Text("連點次數", nameof(ClickStep.Count), 70, OnlyWhen("repeat"));
+        Text("連點間隔（秒）", nameof(ClickStep.IntervalSec), 95, OnlyWhen("repeat"));
+        Text("長按（秒）", nameof(ClickStep.HoldSec), 75, OnlyWhen("hold"));
         Text("點完等（秒）", nameof(ClickStep.PostDelay), 85);
-        _grid.Columns.Add(new DataGridTextColumn { Header = "離右邊", Binding = new Binding(nameof(ClickStep.Dx)), Width = 60, IsReadOnly = true });
-        _grid.Columns.Add(new DataGridTextColumn { Header = "離下面", Binding = new Binding(nameof(ClickStep.Dy)), Width = 60, IsReadOnly = true });
+        // 鍵盤按鍵不看位置，位置欄跟著變灰
+        _grid.Columns.Add(new DataGridTextColumn { Header = "離右邊", Binding = new Binding(nameof(ClickStep.Dx)), Width = 60, IsReadOnly = true, CellStyle = GreyWhenKey() });
+        _grid.Columns.Add(new DataGridTextColumn { Header = "離下面", Binding = new Binding(nameof(ClickStep.Dy)), Width = 60, IsReadOnly = true, CellStyle = GreyWhenKey() });
 
         // ---- 步驟按鈕
         var stepBtns = new WrapPanel { Margin = new Thickness(8, 0, 8, 0) };
@@ -147,8 +147,35 @@ public class ClickerWindow : Window
     }
 
     // ---------------------------------------------------------------- 表格欄位
-    void Text(string h, string path, double w) =>
-        _grid.Columns.Add(new DataGridTextColumn { Header = h, Width = w, Binding = new Binding(path) { UpdateSourceTrigger = UpdateSourceTrigger.LostFocus } });
+    void Text(string h, string path, double w, Style cellStyle = null) =>
+        _grid.Columns.Add(new DataGridTextColumn { Header = h, Width = w, CellStyle = cellStyle, Binding = new Binding(path) { UpdateSourceTrigger = UpdateSourceTrigger.LostFocus } });
+
+    static readonly Brush GreyBg = new SolidColorBrush(Color.FromRgb(0xE4, 0xE4, 0xE4));
+
+    /// 這一欄只有「動作」是 mode 時才能填，其他時候變灰、不能點
+    static Style OnlyWhen(string mode)
+    {
+        var st = new Style(typeof(DataGridCell));
+        st.Setters.Add(new Setter(UIElement.IsEnabledProperty, false));
+        st.Setters.Add(new Setter(Control.BackgroundProperty, GreyBg));
+        st.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.Gray));
+        var t = new DataTrigger { Binding = new Binding(nameof(ClickStep.Mode)), Value = mode };
+        t.Setters.Add(new Setter(UIElement.IsEnabledProperty, true));
+        t.Setters.Add(new Setter(Control.BackgroundProperty, Brushes.Transparent));
+        t.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.Black));
+        st.Triggers.Add(t);
+        return st;
+    }
+
+    static Style GreyWhenKey()
+    {
+        var st = new Style(typeof(DataGridCell));
+        var t = new DataTrigger { Binding = new Binding(nameof(ClickStep.IsKey)), Value = true };
+        t.Setters.Add(new Setter(Control.BackgroundProperty, GreyBg));
+        t.Setters.Add(new Setter(Control.ForegroundProperty, Brushes.Gray));
+        st.Triggers.Add(t);
+        return st;
+    }
 
     void Check(string h, string path) =>
         _grid.Columns.Add(new DataGridCheckBoxColumn { Header = h, Binding = new Binding(path) { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged } });
@@ -192,6 +219,7 @@ public class ClickerWindow : Window
         {
             s.Count = Math.Max(1, s.Count);
             s.IntervalMs = Math.Max(10, s.IntervalMs);
+            if (s.Button == "key" && string.IsNullOrWhiteSpace(s.Key)) s.Key = "Space";
             s.HoldMs = Math.Max(10, s.HoldMs);
             s.PreDelay = Math.Max(0, s.PreDelay);
             s.PostDelay = Math.Max(0, s.PostDelay);

@@ -50,26 +50,52 @@ public class ClickerConfig
     };
 }
 
-public class ClickStep
+public class ClickStep : System.ComponentModel.INotifyPropertyChanged
 {
+    public event System.ComponentModel.PropertyChangedEventHandler PropertyChanged;
+    void On(params string[] names) { foreach (var n in names) PropertyChanged?.Invoke(this, new(n)); }
+
     public string Name { get; set; } = "";
+
+    double _dx = 100, _dy = 100;
     /// 從格子右下角算：離右邊幾像素、離下面幾像素（視窗怎麼拉都跟著右下角）
-    public double Dx { get; set; } = 100;
-    public double Dy { get; set; } = 100;
+    public double Dx { get => _dx; set { _dx = value; On(nameof(Dx)); } }
+    public double Dy { get => _dy; set { _dy = value; On(nameof(Dy)); } }
+
+    string _mode = "click";
     /// click 單擊、double 雙擊、repeat 連點、hold 長按
-    public string Mode { get; set; } = "click";
-    /// 按什麼：left 左鍵、right 右鍵、middle 中鍵、key 鍵盤按鍵
-    public string Button { get; set; } = "left";
-    /// 鍵盤按鍵（Button＝key 時）：A～Z、0～9、Space、Enter、Esc、Tab、Up、Down、Left、Right、F1～F12
-    public string Key { get; set; } = "F";
+    public string Mode { get => _mode; set { _mode = value; On(nameof(Mode)); } }
+
+    string _button = "left", _key = "";
+    /// 按什麼：left 左鍵、right 右鍵、middle 中鍵、key 鍵盤按鍵（存檔用，畫面用 Input）
+    public string Button { get => _button; set { _button = value; On(nameof(Button), nameof(Input), nameof(IsKey)); } }
+    /// 鍵盤按鍵（Button＝key 時）
+    public string Key { get => _key; set { _key = value; On(nameof(Key), nameof(Input)); } }
+
+    /// 畫面上的「按什麼」只有一個選單：left／right／middle，或 key:A 這種鍵盤按鍵。只能選一個。
+    [JsonIgnore]
+    public string Input
+    {
+        get => _button == "key" ? "key:" + (_key ?? "") : _button;
+        set
+        {
+            if (value != null && value.StartsWith("key:")) { _key = value[4..]; _button = "key"; }
+            else { _button = string.IsNullOrEmpty(value) ? "left" : value; _key = ""; }
+            On(nameof(Button), nameof(Key), nameof(Input), nameof(IsKey));
+        }
+    }
+    [JsonIgnore] public bool IsKey => _button == "key";
+
     /// 這步開始前先等幾秒
     public double PreDelay { get; set; }
     /// 連點次數（repeat 用）
     public int Count { get; set; } = 10;
-    /// 連點間隔幾毫秒（repeat 用）
-    public int IntervalMs { get; set; } = 100;
-    /// 長按幾毫秒（hold 用）
+    /// 連點間隔（存成毫秒，畫面用秒 IntervalSec）
+    public int IntervalMs { get; set; } = 300;
+    /// 長按多久（存成毫秒，畫面用秒 HoldSec）
     public int HoldMs { get; set; } = 500;
+    [JsonIgnore] public double IntervalSec { get => IntervalMs / 1000.0; set => IntervalMs = (int)Math.Round(Math.Max(0.01, value) * 1000); }
+    [JsonIgnore] public double HoldSec { get => HoldMs / 1000.0; set => HoldMs = (int)Math.Round(Math.Max(0.01, value) * 1000); }
     /// 點完再等幾秒才做下一步
     public double PostDelay { get; set; } = 1;
     public bool Enabled { get; set; } = true;

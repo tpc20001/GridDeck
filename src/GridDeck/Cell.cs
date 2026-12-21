@@ -424,6 +424,13 @@ public sealed class Cell : IDisposable
 
     public void RefreshMemoryMode() => ApplyHidden();
 
+    /// 視窗最大化／還原／全螢幕切換時，先把網頁畫面藏起來（不重畫），切完再一格一格放回來，
+    /// 避免四格同時改大小把顯示卡驅動卡住（這台雙顯卡筆電整個黑掉的情況）。網頁照常在跑。
+    public void SetSuspended(bool suspended)
+    {
+        try { _web.Visibility = suspended ? Visibility.Hidden : Visibility.Visible; } catch { }
+    }
+
     void ApplyHidden()
     {
         try
