@@ -490,9 +490,30 @@ public partial class MainWindow : Window
 
     bool AnyClicking => _cells.Values.Any(c => c.Clicker?.Running == true);
 
+    void BtnDealAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (AnyClicking) { foreach (var c in _cells.Values) c.Clicker?.Stop(); ClickDealer.End(); return; }
+        var menu = new ContextMenu { PlacementTarget = BtnDealAll, Placement = PlacementMode.Bottom };
+        var deal = new MenuItem { Header = "🃏 發牌：一下一下輪流（四格數字一起往上加）" };
+        deal.Click += (_, _) => StartTurns(ClickDealer.Kind.Deal);
+        var turn = new MenuItem { Header = "🔁 一格一輪：第一格跑完一輪，換下一格" };
+        turn.Click += (_, _) => StartTurns(ClickDealer.Kind.Turn);
+        menu.Items.Add(deal); menu.Items.Add(turn);
+        menu.IsOpen = true;
+    }
+
+    void StartTurns(ClickDealer.Kind kind)
+    {
+        var list = VisibleCells().Where(c => c.Cfg.Clicker?.Steps?.Any(s => s.Enabled) == true && c.Ready).ToList();
+        if (list.Count == 0) { MessageBox.Show(this, "還沒有格子設定自動點擊。\n滑鼠移到格子最上面，按小工具列的 🖱 新增步驟。", "GridDeck 自動點擊"); return; }
+        ClickDealer.Begin(list.Select(c => c.Clicker), kind);   // 照格子順序排成一圈
+        Log.Write($"輪流點擊開始（{kind}）：{list.Count} 格");
+        foreach (var c in list) c.Clicker.Start();
+    }
+
     void BtnClickAll_Click(object sender, RoutedEventArgs e)
     {
-        if (AnyClicking) { foreach (var c in _cells.Values) c.Clicker?.Stop(); return; }
+        if (AnyClicking) { foreach (var c in _cells.Values) c.Clicker?.Stop(); ClickDealer.End(); return; }
         int n = 0;
         foreach (var c in VisibleCells())
             if (c.Cfg.Clicker?.Steps?.Any(s => s.Enabled) == true && c.Ready) { c.Clicker.Start(); n++; }
@@ -505,6 +526,7 @@ public partial class MainWindow : Window
         bool any = AnyClicking;
         if (!any && ClickRunner.Intervening) ClickRunner.Intervening = false;
         BtnClickAll.Content = !any ? "🖱 全部開始點擊" : ClickRunner.Intervening ? "✋ 介入中（Ctrl+G 繼續）" : "■ 全部停止點擊（Ctrl+G 介入）";
+        BtnDealAll.Content = !any ? "🃏 輪流點擊 ▾" : ClickDealer.On ? (ClickDealer.Mode == ClickDealer.Kind.Deal ? "■ 停止發牌輪流" : "■ 停止一格一輪") : "■ 全部停止";
         UpdateHotkey(any);
         foreach (var w in _clickerWins.Values) w.RefreshState();
     }
@@ -926,7 +948,7 @@ public partial class MainWindow : Window
         var btnBorder = new SolidColorBrush(light ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromRgb(0x48, 0x48, 0x48));
         Bar.Background = barBg;
         LblLayout.Foreground = fg; LblGroup.Foreground = fg; LblUrl.Foreground = fg; LblVersion.Foreground = fg;
-        foreach (var b in new[] { BtnRefreshAll, BtnAddCell, BtnPauseAll, BtnMuteAll, BtnClickAll, BtnVault, BtnUpdate, BtnFull, BtnSettings, BtnCollapse })
+        foreach (var b in new[] { BtnRefreshAll, BtnAddCell, BtnPauseAll, BtnMuteAll, BtnClickAll, BtnDealAll, BtnVault, BtnUpdate, BtnFull, BtnSettings, BtnCollapse })
         {
             b.Background = btnBg; b.Foreground = fg; b.BorderBrush = btnBorder; b.Padding = new Thickness(8, 2, 8, 2);
         }
