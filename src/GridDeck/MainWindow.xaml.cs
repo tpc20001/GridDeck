@@ -319,6 +319,7 @@ public partial class MainWindow : Window
         CmbGroup.SelectedItem = CmbGroup.Items.Cast<ComboBoxItem>().FirstOrDefault(i => string.Equals((string)i.Tag, Cfg.ActiveGroup, StringComparison.OrdinalIgnoreCase)) ?? CmbGroup.Items[0];
         _uiLoading = false;
         RefreshGridCombo();
+        RefreshUrlCombo();
     }
 
     void SelectLayoutCombo()
@@ -403,6 +404,64 @@ public partial class MainWindow : Window
             Cfg.Layout.Cols = v.Cols;
             Cfg.Layout.Rows = v.Rows;
         }
+    }
+
+    // ======================================================= 網址下拉（常用網址）
+    const string ManageTag = "__manage__";
+
+    static FrameworkElement PresetView(UrlPreset p)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+        sp.Children.Add(new TextBlock { Text = string.IsNullOrWhiteSpace(p.Title) ? "（沒有標題）" : p.Title, FontWeight = FontWeights.SemiBold });
+        sp.Children.Add(new TextBlock { Text = "  " + p.Url, Foreground = Brushes.Gray, FontSize = 11, VerticalAlignment = VerticalAlignment.Center });
+        return sp;
+    }
+
+    public void RefreshUrlCombo()
+    {
+        var was = _uiLoading; _uiLoading = true;
+        CmbUrl.Items.Clear();
+        foreach (var p in Cfg.UrlPresets)
+            CmbUrl.Items.Add(new ComboBoxItem { Content = PresetView(p), Tag = p, ToolTip = p.Url });
+        CmbUrl.Items.Add(new ComboBoxItem { Content = "＋ 新增／管理網址…", Tag = ManageTag, Foreground = Brushes.SteelBlue });
+        CmbUrl.SelectedItem = CmbUrl.Items.Cast<ComboBoxItem>()
+            .FirstOrDefault(i => i.Tag is UrlPreset p && p.Title == Cfg.ActivePreset);
+        _uiLoading = was;
+    }
+
+    void CmbUrl_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_uiLoading || CmbUrl.SelectedItem is not ComboBoxItem it) return;
+        if (it.Tag as string == ManageTag) { OpenPresets(); RefreshUrlCombo(); return; }
+        if (it.Tag is not UrlPreset p) return;
+        int n = 0;
+        foreach (var c in VisibleCells().Where(c => c.Cfg.FollowPreset)) { ApplyUrl(c, p.Url); n++; }
+        Cfg.ActivePreset = p.Title;
+        Log.Write($"網址下拉：{n} 格換成「{p.Title}」");
+        SaveSoon();
+    }
+
+    /// 只換一格（格子上方小工具列的網址選單用）
+    public void ApplyUrl(Cell c, string url)
+    {
+        if (c == null || string.IsNullOrWhiteSpace(url)) return;
+        c.Cfg.Url = url.Trim();
+        var cc = Cfg.Cells.FirstOrDefault(x => x.Id.Equals(c.Id, StringComparison.OrdinalIgnoreCase));
+        if (cc != null) cc.Url = c.Cfg.Url;
+        c.NavigateTo(c.Cfg.Url);
+        SaveSoon();
+    }
+
+    public void OpenPresets(Cell from = null)
+    {
+        HideAllBars();
+        var w = new PresetsWindow(Cfg.UrlPresets, from?.CurrentUrl ?? VisibleCells().FirstOrDefault()?.CurrentUrl) { Owner = this };
+        if (w.ShowDialog() == true)
+        {
+            Cfg.UrlPresets = w.Result;
+            ConfigStore.Save(Cfg);
+        }
+        RefreshUrlCombo();
     }
 
     void BtnAddCell_Click(object sender, RoutedEventArgs e)
@@ -751,7 +810,7 @@ public partial class MainWindow : Window
         var btnBg = new SolidColorBrush(light ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x33, 0x33, 0x33));
         var btnBorder = new SolidColorBrush(light ? Color.FromRgb(0xC8, 0xC8, 0xC8) : Color.FromRgb(0x48, 0x48, 0x48));
         Bar.Background = barBg;
-        LblLayout.Foreground = fg; LblGroup.Foreground = fg;
+        LblLayout.Foreground = fg; LblGroup.Foreground = fg; LblUrl.Foreground = fg;
         foreach (var b in new[] { BtnRefreshAll, BtnAddCell, BtnPauseAll, BtnMuteAll, BtnVault, BtnUpdate, BtnFull, BtnSettings, BtnCollapse })
         {
             b.Background = btnBg; b.Foreground = fg; b.BorderBrush = btnBorder; b.Padding = new Thickness(8, 2, 8, 2);

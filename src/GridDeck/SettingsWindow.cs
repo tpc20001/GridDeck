@@ -26,6 +26,7 @@ public class SettingsWindow : Window
         public int Retry { get; set; }
         public string Popup { get; set; }
         public bool Enabled { get; set; }
+        public bool Follow { get; set; }
     }
 
     static readonly string[] PopupModes = { "window", "external", "same", "block" };
@@ -64,6 +65,7 @@ public class SettingsWindow : Window
         Text("縮放 %", nameof(Row.ZoomPct), 60);
         ProfileColumn();
         Check("啟用", nameof(Row.Enabled));
+        Check("跟著換網址", nameof(Row.Follow));
         Check("靜音", nameof(Row.Muted));
         Check("自動暫停影片", nameof(Row.AutoPause));
         Text("自動重新整理（分）", nameof(Row.AutoRefresh), 90);
@@ -184,7 +186,7 @@ public class SettingsWindow : Window
         Groups = string.Join(",", c.Group ?? new()),
         ZoomPct = (int)Math.Round(c.Zoom * 100), Profile = c.Profile,
         Muted = c.Muted, AutoPause = c.AutoPauseMedia, AutoRefresh = c.AutoRefreshMinutes,
-        Retry = c.RetrySeconds, Popup = c.Popup, Enabled = c.Enabled,
+        Retry = c.RetrySeconds, Popup = c.Popup, Enabled = c.Enabled, Follow = c.FollowPreset,
     };
 
     void AddRow()
@@ -243,6 +245,7 @@ public class SettingsWindow : Window
             c.RetrySeconds = Math.Max(0, r.Retry);
             c.Popup = PopupModes.Contains(r.Popup) ? r.Popup : "window";
             c.Enabled = r.Enabled;
+            c.FollowPreset = r.Follow;
             n.Cells.Add(c);
         }
         // 順序：設定畫面裡的順序就是新的格子順序

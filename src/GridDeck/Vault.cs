@@ -89,15 +89,23 @@ public static class VaultStore
         catch { }
     }
 
-    /// 把整段貼上的備用碼拆成一組一組：照行與空白切開，去掉空白、連字號
+    /// 把整段貼上的備用碼拆成一組一組。
+    /// Google 的備用碼常顯示成「1234 5678」中間有一個空白，所以**只照換行／tab／逗號切行**，
+    /// 行內的空白和連字號一律去掉，一行＝一組（1234 5678 → 12345678）。
+    /// 若整段擠在一行、全是數字、長度剛好是 8 的倍數，就每 8 碼切一組（備援作法）。
     public static List<string> SplitBackupCodes(string pasted)
     {
         var list = new List<string>();
         if (string.IsNullOrWhiteSpace(pasted)) return list;
-        foreach (var tok in pasted.Split(new[] { '\r', '\n', '\t', ' ', ',', ';' }, StringSplitOptions.RemoveEmptyEntries))
+        var lines = pasted.Split(new[] { '\r', '\n', '\t', ',', ';' }, StringSplitOptions.RemoveEmptyEntries);
+        foreach (var line in lines)
         {
-            var clean = tok.Replace("-", "").Replace(" ", "").Trim();
-            if (clean.Length > 0) list.Add(clean);
+            var clean = line.Replace("-", "").Replace(" ", "").Replace("　", "").Trim();
+            if (clean.Length == 0) continue;
+            if (clean.Length > 8 && clean.Length % 8 == 0 && clean.All(char.IsDigit))
+                for (int i = 0; i < clean.Length; i += 8) list.Add(clean.Substring(i, 8));  // 全擠一行時每 8 碼切一組
+            else
+                list.Add(clean);
         }
         return list;
     }

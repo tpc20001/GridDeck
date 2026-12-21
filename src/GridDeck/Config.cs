@@ -17,8 +17,18 @@ public class AppConfig
     public UpdateConfig Update { get; set; } = new();
     /// 每一組（3060／1060／all…）各自記住自己的排法、行列
     public Dictionary<string, GroupView> GroupViews { get; set; } = new();
+    /// 主控列「網址」下拉：常用網址，選一組就讓格子一起換過去
+    public List<UrlPreset> UrlPresets { get; set; } = new();
+    public string ActivePreset { get; set; } = "";
 
     // 之後幾期的欄位（actions、schedules、batch…）先原封不動保留
+    [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
+}
+
+public class UrlPreset
+{
+    public string Title { get; set; } = "";
+    public string Url { get; set; } = "";
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
 }
 
@@ -66,6 +76,8 @@ public class CellConfig
     /// window（WebView2 小視窗，Google 登入用這個最穩）、external（外部 Edge）、same（在這格開）、block（擋掉）
     public string Popup { get; set; } = "window";
     public bool Enabled { get; set; } = true;
+    /// 主控列「網址」下拉換網址時，這格要不要跟著換
+    public bool FollowPreset { get; set; } = true;
     [JsonExtensionData] public Dictionary<string, JsonElement> Extra { get; set; }
 
     public CellConfig Clone()
@@ -183,6 +195,8 @@ public static class ConfigStore
         cfg.Hotkeys ??= new();
         cfg.Update ??= new();
         cfg.GroupViews ??= new(StringComparer.OrdinalIgnoreCase);
+        cfg.UrlPresets ??= new();
+        cfg.UrlPresets.RemoveAll(p => p == null);
         cfg.Layout.Order ??= new();
         cfg.Layout.Widths ??= new(); cfg.Layout.Heights ??= new();
         cfg.Layout.GridCols ??= new(); cfg.Layout.GridRows ??= new();

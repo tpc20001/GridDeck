@@ -34,6 +34,15 @@ public sealed class Cell : IDisposable
     string _lastUri;
     public CellStatus Status { get; private set; } = CellStatus.Idle;
     public bool Ready => _web.CoreWebView2 != null;
+    /// 這格目前開著的網址（還沒載入就回設定的起始網址）
+    public string CurrentUrl
+    {
+        get
+        {
+            var s = _web.CoreWebView2?.Source;
+            return string.IsNullOrEmpty(s) || s.StartsWith("about:") || s.StartsWith("data:") ? Cfg.Url : s;
+        }
+    }
 
     public Cell(MainWindow main, CellConfig cfg)
     {
@@ -68,6 +77,9 @@ public sealed class Cell : IDisposable
         row.Children.Add(_dot);
 
         row.Children.Add(Btn("⟳", "重新整理（按住 Shift：強制，略過快取）", () => Refresh(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))));
+        var urlBtn = Btn("🔗", "換這一格的網址（從常用網址選）", null);
+        urlBtn.MouseLeftButtonUp += (_, _) => ShowUrlMenu(urlBtn);
+        row.Children.Add(urlBtn);
         var zoomBtn = Btn("", "縮放比例", null);
         _zoomText = (TextBlock)((Border)zoomBtn).Child;
         zoomBtn.MouseLeftButtonUp += (_, _) => ShowZoomMenu((FrameworkElement)zoomBtn);
@@ -289,6 +301,31 @@ public sealed class Cell : IDisposable
             if (s != null && double.TryParse(s.Trim().TrimEnd('%'), out var pct) && pct >= 25 && pct <= 500) SetZoom(pct / 100.0);
         };
         menu.Items.Add(custom);
+        menu.Opened += (_, _) => _menuOpen = true;
+        menu.Closed += (_, _) => { _menuOpen = false; _lastHot = DateTime.Now; };
+        menu.IsOpen = true;
+    }
+
+    void ShowUrlMenu(FrameworkElement anchor)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        foreach (var p in _main.Cfg.UrlPresets)
+        {
+            var title = string.IsNullOrWhiteSpace(p.Title) ? p.Url : p.Title;
+            var item = new MenuItem
+            {
+                Header = title,
+                ToolTip = p.Url,
+                IsChecked = string.Equals(p.Url?.TrimEnd('/'), CurrentUrl?.TrimEnd('/'), StringComparison.OrdinalIgnoreCase),
+            };
+            var url = p.Url;
+            item.Click += (_, _) => _main.ApplyUrl(this, url);
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count > 0) menu.Items.Add(new Separator());
+        var manage = new MenuItem { Header = "＋ 新增／管理網址…" };
+        manage.Click += (_, _) => _main.OpenPresets(this);
+        menu.Items.Add(manage);
         menu.Opened += (_, _) => _menuOpen = true;
         menu.Closed += (_, _) => { _menuOpen = false; _lastHot = DateTime.Now; };
         menu.IsOpen = true;

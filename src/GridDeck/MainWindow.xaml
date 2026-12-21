@@ -24,6 +24,9 @@
                               ToolTip="幾行幾列（只在田字形時有用；多的位置空著）"/>
                     <TextBlock x:Name="LblGroup" Text="組別" VerticalAlignment="Center" Margin="12,0,4,0"/>
                     <ComboBox x:Name="CmbGroup" Width="100" SelectionChanged="CmbGroup_SelectionChanged"/>
+                    <TextBlock x:Name="LblUrl" Text="網址" VerticalAlignment="Center" Margin="12,0,4,0"/>
+                    <ComboBox x:Name="CmbUrl" Width="170" SelectionChanged="CmbUrl_SelectionChanged"
+                              ToolTip="選一組，勾了「跟著換網址」的格子會一起換過去（各格還是登自己的帳號）"/>
                     <Button x:Name="BtnAddCell" Content="＋ 新增格子" Margin="12,0,0,0" Click="BtnAddCell_Click"
                             ToolTip="加一格，填名稱和網址"/>
                     <Button x:Name="BtnPauseAll" Content="⏸ 全部暫停影片" Margin="12,0,0,0" Click="BtnPauseAll_Click"/>
