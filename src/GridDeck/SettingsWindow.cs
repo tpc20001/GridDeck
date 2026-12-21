@@ -38,7 +38,7 @@ public class SettingsWindow : Window
     readonly ObservableCollection<Row> _rows = new();
     readonly DataGrid _grid;
     readonly TextBox _gap, _gapColor;
-    readonly CheckBox _hw, _strip, _gpu, _lowMem;
+    readonly CheckBox _hw, _strip, _gpu, _lowMem, _keepRun;
 
     public SettingsWindow(MainWindow main, AppConfig cfg, string focusId)
     {
@@ -103,6 +103,8 @@ public class SettingsWindow : Window
         look.Children.Add(_gpu);
         _lowMem = new CheckBox { Content = "省記憶體模式", IsChecked = cfg.LowMemory, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         look.Children.Add(_lowMem);
+        _keepRun = new CheckBox { Content = "縮小時照常跑（縮到最小也不變慢；比較吃電；重開生效）", IsChecked = cfg.KeepRunning, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        look.Children.Add(_keepRun);
 
         var hint = new TextBlock
         {
@@ -266,6 +268,7 @@ public class SettingsWindow : Window
         n.HardwareDecode = _hw.IsChecked == true;
         n.DisableGpu = _gpu.IsChecked == true;
         n.LowMemory = _lowMem.IsChecked == true;
+        n.KeepRunning = _keepRun.IsChecked == true;
         _main.ApplyConfig(n);
         Close();
     }

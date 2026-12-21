@@ -62,6 +62,13 @@ public partial class App : Application
             if (!app.HardwareDecode) list.Add("--disable-accelerated-video-decode");
             if (app.DisableGpu) { list.Add("--disable-gpu"); list.Add("--disable-gpu-compositing"); }
             if (app.LowMemory) { list.Add("--disable-background-networking"); list.Add("--disable-component-update"); }
+            if (app.KeepRunning)
+            {
+                list.Add("--disable-backgrounding-occluded-windows");
+                list.Add("--disable-renderer-backgrounding");
+                list.Add("--disable-background-timer-throttling");
+                list.Add("--disable-features=CalculateNativeWinOcclusion");
+            }
             var args = list.Count == 0 ? null : string.Join(" ", list);
             var opts = new CoreWebView2EnvironmentOptions(args);
             task = CoreWebView2Environment.CreateAsync(null, folder, opts);

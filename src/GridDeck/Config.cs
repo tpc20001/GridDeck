@@ -17,6 +17,8 @@ public class AppConfig
     public bool DisableGpu { get; set; }
     /// 省記憶體模式：每一格都請 WebView2 盡量少用記憶體（不用重開）
     public bool LowMemory { get; set; } = true;
+    /// 縮小時照常跑：視窗縮到最小或被蓋住時，網頁不要變慢（遊戲、計時照常；代價是一樣吃電吃 CPU；重開生效）
+    public bool KeepRunning { get; set; } = true;
     /// 「輪流點擊」用哪一種：deal＝🃏 發牌、turn＝🔁 一格一輪（選了只是選好，要按開始才跑）
     public string TurnMode { get; set; } = "deal";
     public HotkeyConfig Hotkeys { get; set; } = new();
