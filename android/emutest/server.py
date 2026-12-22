@@ -1,0 +1,28 @@
+"""模擬器測試用的小網站：每個帳號給一個 cookie，記錄每一下點擊、每秒畫面數。"""
+import http.server, json, random, sys, time, http.cookies
+PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title>game</title>
+<body style="margin:0;overflow:hidden;background:#123"><canvas id=c style="display:block"></canvas><script>
+const c=document.getElementById('c'),x=c.getContext('2d');let n=0,f=0,last={};
+function sz(){c.width=innerWidth;c.height=innerHeight}sz();onresize=sz;
+function send(o){fetch('/ev',{method:'POST',body:JSON.stringify(o)})}
+c.addEventListener('pointerdown',e=>{n++;last={x:e.clientX,y:e.clientY,t:e.isTrusted}});
+function d(t){f++;x.fillStyle='hsl('+(ID%360)+' 60% 30%)';x.fillRect(0,0,c.width,c.height);
+x.fillStyle='#fff';x.font='48px sans-serif';x.fillText('ID '+ID+' hits '+n,20,c.height/2);
+x.beginPath();x.arc(c.width/2+Math.sin(t/400)*100,c.height*.7,20,0,7);x.fill();if(last.x){x.fillStyle='red';x.fillRect(last.x-8,last.y-8,16,16)}requestAnimationFrame(d)}
+requestAnimationFrame(d);let pf=0;setInterval(()=>{send({hits:n,fps:(f-pf)/5,w:innerWidth,h:innerHeight,last,ua:navigator.userAgent.slice(0,60)});pf=f},5000);
+</script>"""
+class H(http.server.BaseHTTPRequestHandler):
+    def cid(self):
+        k = http.cookies.SimpleCookie(self.headers.get('Cookie', ''))
+        return (k['gid'].value, False) if 'gid' in k else (str(random.randint(1000, 9999)), True)
+    def do_GET(self):
+        if self.path != '/': self.send_response(404); self.end_headers(); return
+        i, new = self.cid(); b = PAGE.replace("ID", i).encode()
+        print(time.strftime('%T'), 'LOAD', i, 'new' if new else 'returning', flush=True)
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Set-Cookie', f'gid={i}; Max-Age=31536000')
+        self.end_headers(); self.wfile.write(b)
+    def do_POST(self):
+        i, _ = self.cid(); b = self.rfile.read(int(self.headers['Content-Length']))
+        print(time.strftime('%T'), 'EV', i, b.decode(), flush=True); self.send_response(204); self.end_headers()
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(('0.0.0.0', 8000), H).serve_forever()

@@ -56,6 +56,56 @@
         <service android:name=".CellHost10" android:process=":c10" android:exported="false" />
         <service android:name=".CellHost11" android:process=":c11" android:exported="false" />
 
+        <!-- 每一格的 Firefox 自己專用的附屬程序（見 GeckoRoute.kt；共用會讓系統把 App 收掉） -->
+        <service android:name=".CellGpu0" android:process=":c0gpu" android:exported="false" />
+        <service android:name=".CellGpu1" android:process=":c1gpu" android:exported="false" />
+        <service android:name=".CellGpu2" android:process=":c2gpu" android:exported="false" />
+        <service android:name=".CellGpu3" android:process=":c3gpu" android:exported="false" />
+        <service android:name=".CellGpu4" android:process=":c4gpu" android:exported="false" />
+        <service android:name=".CellGpu5" android:process=":c5gpu" android:exported="false" />
+        <service android:name=".CellGpu6" android:process=":c6gpu" android:exported="false" />
+        <service android:name=".CellGpu7" android:process=":c7gpu" android:exported="false" />
+        <service android:name=".CellGpu8" android:process=":c8gpu" android:exported="false" />
+        <service android:name=".CellGpu9" android:process=":c9gpu" android:exported="false" />
+        <service android:name=".CellGpu10" android:process=":c10gpu" android:exported="false" />
+        <service android:name=".CellGpu11" android:process=":c11gpu" android:exported="false" />
+        <service android:name=".CellUtl0" android:process=":c0utility" android:exported="false" />
+        <service android:name=".CellUtl1" android:process=":c1utility" android:exported="false" />
+        <service android:name=".CellUtl2" android:process=":c2utility" android:exported="false" />
+        <service android:name=".CellUtl3" android:process=":c3utility" android:exported="false" />
+        <service android:name=".CellUtl4" android:process=":c4utility" android:exported="false" />
+        <service android:name=".CellUtl5" android:process=":c5utility" android:exported="false" />
+        <service android:name=".CellUtl6" android:process=":c6utility" android:exported="false" />
+        <service android:name=".CellUtl7" android:process=":c7utility" android:exported="false" />
+        <service android:name=".CellUtl8" android:process=":c8utility" android:exported="false" />
+        <service android:name=".CellUtl9" android:process=":c9utility" android:exported="false" />
+        <service android:name=".CellUtl10" android:process=":c10utility" android:exported="false" />
+        <service android:name=".CellUtl11" android:process=":c11utility" android:exported="false" />
+        <service android:name=".CellSok0" android:process=":c0socket" android:exported="false" />
+        <service android:name=".CellSok1" android:process=":c1socket" android:exported="false" />
+        <service android:name=".CellSok2" android:process=":c2socket" android:exported="false" />
+        <service android:name=".CellSok3" android:process=":c3socket" android:exported="false" />
+        <service android:name=".CellSok4" android:process=":c4socket" android:exported="false" />
+        <service android:name=".CellSok5" android:process=":c5socket" android:exported="false" />
+        <service android:name=".CellSok6" android:process=":c6socket" android:exported="false" />
+        <service android:name=".CellSok7" android:process=":c7socket" android:exported="false" />
+        <service android:name=".CellSok8" android:process=":c8socket" android:exported="false" />
+        <service android:name=".CellSok9" android:process=":c9socket" android:exported="false" />
+        <service android:name=".CellSok10" android:process=":c10socket" android:exported="false" />
+        <service android:name=".CellSok11" android:process=":c11socket" android:exported="false" />
+        <service android:name=".CellGmp0" android:process=":c0gmplugin" android:exported="false" />
+        <service android:name=".CellGmp1" android:process=":c1gmplugin" android:exported="false" />
+        <service android:name=".CellGmp2" android:process=":c2gmplugin" android:exported="false" />
+        <service android:name=".CellGmp3" android:process=":c3gmplugin" android:exported="false" />
+        <service android:name=".CellGmp4" android:process=":c4gmplugin" android:exported="false" />
+        <service android:name=".CellGmp5" android:process=":c5gmplugin" android:exported="false" />
+        <service android:name=".CellGmp6" android:process=":c6gmplugin" android:exported="false" />
+        <service android:name=".CellGmp7" android:process=":c7gmplugin" android:exported="false" />
+        <service android:name=".CellGmp8" android:process=":c8gmplugin" android:exported="false" />
+        <service android:name=".CellGmp9" android:process=":c9gmplugin" android:exported="false" />
+        <service android:name=".CellGmp10" android:process=":c10gmplugin" android:exported="false" />
+        <service android:name=".CellGmp11" android:process=":c11gmplugin" android:exported="false" />
+
         <!-- 在 App 裡下載新版 APK 之後，交給系統安裝畫面用 -->
         <provider
             android:name="androidx.core.content.FileProvider"

@@ -4,15 +4,19 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.Executor
 
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
         ctx = this
+        GeckoRoute.cellIndex = procName().substringAfterLast(":c", "").toIntOrNull() ?: -1
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "GridDeck 執行中", NotificationManager.IMPORTANCE_LOW))
         Lg.cleanup()
@@ -27,8 +31,19 @@ class App : Application() {
         })
     }
 
-    private fun isMainProcess(): Boolean =
-        if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName() == packageName else true
+    private fun procName(): String =
+        if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName()
+        else try { File("/proc/self/cmdline").readText().trim('\u0000', ' ') } catch (_: Exception) { packageName }
+
+    private fun isMainProcess(): Boolean = procName() == packageName
+
+    // Firefox 核心用 application context 綁附屬程序，在這裡換成每格自己專用的（見 GeckoRoute）
+    override fun bindService(i: Intent, conn: ServiceConnection, flags: Int): Boolean =
+        GeckoRoute.allow(i) && super.bindService(GeckoRoute.route(i), conn, flags)
+
+    @androidx.annotation.RequiresApi(29)
+    override fun bindService(i: Intent, flags: Int, ex: Executor, conn: ServiceConnection): Boolean =
+        GeckoRoute.allow(i) && super.bindService(GeckoRoute.route(i), flags, ex, conn)
 
     /** 上次為什麼結束（記憶體不夠被系統收掉、當掉、自己關掉…），寫進記錄檔，方便查「突然跳回桌面」 */
     private fun logLastExits() {

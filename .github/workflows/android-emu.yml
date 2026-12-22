@@ -1,0 +1,41 @@
+name: android-emu
+# 在模擬器裡真的跑一次平板版（只在 emu-test 分支跑，不會發布）
+on:
+  push:
+    branches: [emu-test]
+jobs:
+  emu:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.10.2' }
+      - name: Build x86_64
+        working-directory: android
+        env: { GD_ABI: x86_64 }
+        run: |
+          printf '{"version":"%s","minShell":%s}\n' "$(tr -d '[:space:]' < version.txt)" "$(tr -d '[:space:]' < shell.txt)" > app/src/main/assets/web/manifest.json
+          gradle assembleRelease --no-daemon
+      - name: Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_tablet
+          cores: 4
+          ram-size: 7168M
+          disk-size: 6G
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash android/emutest/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: emu, path: out }

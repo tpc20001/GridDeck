@@ -44,7 +44,7 @@ const DEF = {
   shuffle: true,       // 每圈隨機順序
   autoRotate: true,    // 跑完這一批自動換下一批
   batch: 0,
-  memSave: true,       // 只載入正在點和下一個帳號
+  memSave: false,      // 只載入正在點和下一個帳號
   settle: 3,           // 網頁載入好之後再等幾秒才開始點
   minGap: 0,           // 全場最小間隔（秒）
   jitter: 0,           // 隨機偏移（dp）
@@ -66,6 +66,8 @@ function load() {
   try { s = JSON.parse(N.load('state') || '{}'); } catch (e) { s = {}; }
   s = Object.assign(JSON.parse(JSON.stringify(DEF)), s);
   s.layout = Object.assign({}, DEF.layout, s.layout || {});
+  // V1.1.6：每格都有自己的 Firefox 了，預設幾格同時開著（以前預設省記憶體，只開兩格）
+  if ((s.v || 1) < 2) { s.v = 2; s.memSave = false; }
   if (!s.zooms || typeof s.zooms !== 'object') s.zooms = {};
   s.schedule = Object.assign({}, DEF.schedule, s.schedule || {});
   if (!Array.isArray(s.accounts) || !s.accounts.length) s.accounts = [1, 2, 3, 4].map(i => newAccount(i));
@@ -231,7 +233,7 @@ function showBatch(b, openAll) {
     const a = list[i];
     N.label(i, a ? a.label : '');
     N.count(i, a ? a.count % 100000 : 0);
-    if (a && openAll && a.on) openAcc(a); else if (!a || !openAll) { if (!a) { N.close(i); ready[i] = false; } }
+    if (a && openAll && a.on && urlOf(a)) openAcc(a); else if (!a || !openAll) { if (!a) { N.close(i); ready[i] = false; } }
   }
   $('#batchChip').textContent = `第 ${b + 1} 批／共 ${batches()} 批`;
 }
@@ -248,6 +250,15 @@ function openAcc(a) {
   return slot;
 }
 function closeSlot(slot) { N.close(slot); ready[slot] = false; delete live[slot]; }
+
+/** 換網址：開著的格子換過去，還沒開的（待命）也一起打開 */
+function applyUrlAll() {
+  accOfBatch(S.batch).forEach(a => {
+    if (!a.on || !urlOf(a)) return;
+    const slot = slotOf(a);
+    if (live[slot] === a.id) { ready[slot] = false; N.navigate(slot, urlOf(a)); } else openAcc(a);
+  });
+}
 
 async function ensureReady(a) {
   const slot = openAcc(a);
@@ -376,7 +387,7 @@ async function loopTurn(my) {
     const order = batchOrder();
     for (let bi = 0; bi < order.length && running && my === runId; bi++) {
       const b = order[bi];
-      showBatch(b, false);
+      showBatch(b, !S.memSave);
       if (S.memSave) Object.keys(live).forEach(s => { if (!accOfBatch(b).some(a => a.id === live[s])) closeSlot(+s); });
       let list = activeAccounts(b);
       if (S.shuffle) list = shuffled(list, lastRan);
@@ -413,7 +424,7 @@ async function loopTogether(my) {
   for (let cyc = 1; running && my === runId && (S.cycles <= 0 || cyc <= S.cycles); cyc++) {
     for (const b of batchOrder()) {
       if (!running || my !== runId) break;
-      showBatch(b, false);
+      showBatch(b, !S.memSave);
       const list = activeAccounts(b).filter(a => capLeft(a) > 0);
       if (!list.length) continue;
       cur = { a: list[0], k: 0, n: list.length, cyc, b, round: 0, step: 0, t0: Date.now(), together: true };
@@ -714,7 +725,7 @@ const VIEWS = {
       <h3>記憶體</h3>
       <div class="card"><div class="big num">可用 ${((m.availMB || 0) / 1024).toFixed(1)} GB ／ 共 ${((m.totalMB || 0) / 1024).toFixed(1)} GB</div>
       <div class="hint">現在開著 ${m.live || 0} 格網頁。${m.low ? '<span class="bad">系統說記憶體不夠了</span>' : ''}</div></div>
-      ${sw('memSave', '省記憶體模式（推薦）', '一格一輪時，只載入「正在點」和「下一個」帳號，其他格子清空；輪到前先載入好。記憶體不夠時也會自動關掉閒置的格子。', 'layout')}
+      ${sw('memSave', '省記憶體模式', '一格一輪時，只載入「正在點」和「下一個」帳號，其他格子清空；輪到前先載入好。記憶體不夠時也會自動關掉閒置的格子。', 'layout')}
       <div class="grid2">${num('settle', '網頁載入好之後再等（秒）')}${num('hourCap', '每個帳號每小時上限（0＝不限）', 1)}</div>
       <div class="hint">每小時上限：例如遊戲每小時最多算 3000 下，填 3000，到了就跳過，全部到了就等到下一個整點再繼續。</div>
       <h3>效能</h3>
@@ -861,13 +872,13 @@ const BIND = {
   urls(root) {
     $('#applyUrl').onclick = () => {
       S.url = $('#curUrl').value.trim(); save();
-      Object.keys(live).forEach(s => N.navigate(+s, S.url));
+      applyUrlAll();
       toast('已套用'); render('urls');
     };
     root.querySelectorAll('tr[data-i]').forEach(tr => {
       const i = +tr.dataset.i; const u = S.urls[i];
       tr.querySelectorAll('input[data-f]').forEach(el => el.oninput = () => { u[el.dataset.f] = el.value.trim(); save(); });
-      tr.querySelector('[data-act="use"]').onclick = () => { S.url = u.url; save(); Object.keys(live).forEach(s => N.navigate(+s, S.url)); toast(`換成「${u.title || u.url}」`); render('urls'); };
+      tr.querySelector('[data-act="use"]').onclick = () => { S.url = u.url; save(); applyUrlAll(); toast(`換成「${u.title || u.url}」`); render('urls'); };
       tr.querySelector('[data-act="del"]').onclick = () => { S.urls.splice(i, 1); save(); render('urls'); };
     });
     $('#addUrl').onclick = () => { S.urls.push({ title: '', url: '' }); save(); render('urls'); };
