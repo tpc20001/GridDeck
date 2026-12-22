@@ -90,6 +90,8 @@ class Bridge(private val svc: GridService) {
     @JavascriptInterface fun close(slot: Int) = ui { svc.engine.stop(slot); ov.cells[slot]?.close() }
     @JavascriptInterface fun navigate(slot: Int, url: String) = ui { ov.cells[slot]?.navigate(url) }
     @JavascriptInterface fun reload(slot: Int) = ui { ov.cells[slot]?.reload() }
+    /** 這一格回上一頁 */
+    @JavascriptInterface fun back(slot: Int) = ui { ov.cells[slot]?.goBack() }
     @JavascriptInterface fun label(slot: Int, text: String) = ui { ov.cell(slot).setLabel(text) }
     @JavascriptInterface fun count(slot: Int, n: Int) = ui { ov.cell(slot).setCount(n) }
     /** 這一格網頁的縮放（1.0＝100%） */
@@ -133,17 +135,7 @@ class Bridge(private val svc: GridService) {
         svc.engine.run(spec)
     }
 
-    @JavascriptInterface
-    fun markers(slot: Int, json: String) = ui {
-        val arr = JSONArray(json)
-        val pts = ArrayList<Pair<Double, Double>>(); val names = ArrayList<String>()
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            pts.add(Pair(o.getDouble("dx"), o.getDouble("dy"))); names.add(o.optString("name", "${i + 1}"))
-        }
-        ov.cell(slot).showMarkers(pts, names)
-    }
-
+    @JavascriptInterface fun markers(slot: Int, json: String) = ui { ov.cell(slot).showMarkers(json) }
     @JavascriptInterface fun hideMarkers() = ui { ov.cells.values.forEach { it.hideMarkers() } }
 
     // ---------------------------------------------------------------- 狀態、通知、螢幕

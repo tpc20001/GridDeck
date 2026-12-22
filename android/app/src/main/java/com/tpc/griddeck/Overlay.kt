@@ -44,8 +44,8 @@ class Overlay(val svc: GridService) {
 
     fun backKey() = onBack()
 
-    /** 每格的 Firefox 小視窗要不要露出來：設定、對話框、彈出視窗打開時先藏起來（網頁照跑） */
-    fun remoteVisible() = attached && !expanded && popupHost.visibility != View.VISIBLE
+    /** 每格的 Firefox 小視窗要不要露出來：設定、對話框是疊在最上面的懸浮窗，格子照樣看得到；只有 Android 內建核心的彈出視窗要藏 */
+    fun remoteVisible() = attached && popupHost.visibility != View.VISIBLE
     fun scaleNow() = if (mini) miniScale else 1f
     fun syncRemotes() { grid.post { cells.values.forEach { it.syncRemote() } } }
 
@@ -68,6 +68,54 @@ class Overlay(val svc: GridService) {
     }
     val grid = FrameLayout(svc)
     val control = WebView(svc)
+
+    /**
+     * 主控列自己一個懸浮視窗（底是透明的）：平常只有上面一條；打開設定或詢問視窗時變成整個畫面，
+     * 疊在所有格子上面，後面的格子還看得到（只是淡化）。
+     */
+    private val ctl = object : FrameLayout(svc) {
+        override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+            if (e.keyCode == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) onBack(); return true }
+            return super.dispatchKeyEvent(e)
+        }
+    }
+    private val ctlLp = WindowManager.LayoutParams(
+        1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT
+    ).apply { gravity = Gravity.TOP or Gravity.START; softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING }
+    private var ctlUnder = false   // 有新的格子視窗疊到主控列上面了
+    private val raiseLater = Runnable { raiseControl() }
+
+    /** 後加的懸浮視窗會疊在上面，所以有新格子時，把主控列拿下來再放一次 */
+    private fun raiseControl() {
+        root.removeCallbacks(raiseLater)
+        if (!attached || !ctlUnder) return
+        ctlUnder = false
+        try { wm.removeViewImmediate(ctl) } catch (_: Exception) { }
+        try { wm.addView(ctl, ctlLp) } catch (e: Exception) { Lg.w("主控列疊不上去：${e.message}") }
+    }
+
+    fun cellWindowUp() {
+        ctlUnder = true
+        if (expanded && !mini) raiseControl() else { root.removeCallbacks(raiseLater); root.postDelayed(raiseLater, 1200) }
+    }
+
+    private fun updateCtl() {
+        val full = fullScreenSize()
+        val t = if (padTopOverride >= 0) dp(padTopOverride) else insetTop
+        val b = if (padBottomOverride >= 0) dp(padBottomOverride) else insetBottom
+        ctlLp.width = full.first
+        ctlLp.x = 0; ctlLp.y = t
+        ctlLp.height = if (expanded && !mini) (full.second - t - b).coerceAtLeast(dp(barDp)) else dp(barDp)
+        ctlLp.alpha = if (mini) 0f else 1f
+        val nf = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE; val nt = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        ctlLp.flags = if (expanded && !mini) ctlLp.flags and nf.inv() else ctlLp.flags or nf
+        ctlLp.flags = if (mini) ctlLp.flags or nt else ctlLp.flags and nt.inv()
+        if (attached) try { wm.updateViewLayout(ctl, ctlLp) } catch (_: Exception) { }
+    }
     private val miniBar = LinearLayout(svc)
     private val miniText = TextView(svc)
     private val shield = View(svc)
@@ -77,6 +125,7 @@ class Overlay(val svc: GridService) {
     var cols = 2; var rows = 2; var gapDp = 2; var focus = -1
     var mini = false; private set
     private var expanded = false
+    private var imeH = 0
     private var barDp = 52
     private var miniScale = App.prefs().getFloat("miniScale", 0.32f)
     private var fullW = 0; private var fullH = 0
@@ -125,7 +174,15 @@ class Overlay(val svc: GridService) {
         root.addView(grid, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(barDp) })
 
         setupControl()
-        root.addView(control, FrameLayout.LayoutParams(-1, dp(barDp)))
+        ctl.addView(control, FrameLayout.LayoutParams(-1, -1))
+        // 鍵盤跳出來時告訴介面，把設定視窗往上縮，打字的格子才不會被擋住
+        ctl.setOnApplyWindowInsetsListener { _, ins ->
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val h = (ins.getInsets(android.view.WindowInsets.Type.ime()).bottom - insetBottom).coerceAtLeast(0)
+                if (h != imeH) { imeH = h; svc.bridge.emit("ime", JSONObject().put("h", (h / density).toInt())) }
+            }
+            ins
+        }
 
         setupMiniBar()
         root.addView(miniBar, FrameLayout.LayoutParams(-1, dp(miniBarDp)))
@@ -156,7 +213,7 @@ class Overlay(val svc: GridService) {
             } else {
                 @Suppress("DEPRECATION") run { t = ins.systemWindowInsetTop; b = ins.systemWindowInsetBottom }
             }
-            if (t > 0 || b > 0) { insetTop = t; insetBottom = b; applyPadding() }
+            if (t > 0 || b > 0) { insetTop = t; insetBottom = b; applyPadding(); updateCtl() }
             ins
         }
         applyPadding()
@@ -168,7 +225,7 @@ class Overlay(val svc: GridService) {
 
     // ------------------------------------------------------------------ 主控列（網頁套件）
     private fun setupControl() {
-        control.setBackgroundColor(Color.parseColor("#0B1220"))
+        control.setBackgroundColor(Color.TRANSPARENT)
         control.settings.javaScriptEnabled = true
         control.settings.domStorageEnabled = true
         @Suppress("DEPRECATION")
@@ -196,7 +253,10 @@ class Overlay(val svc: GridService) {
     fun reloadControl() { control.loadUrl(Updater.controlUrl(svc)) }
 
     fun setBar(dpH: Int) { barDp = dpH; applyMode() }
-    fun expand(on: Boolean) { expanded = on; applyMode() }
+    fun expand(on: Boolean) {
+        expanded = on
+        if (on && ctlUnder) { updateCtl(); raiseControl() } else updateCtl()
+    }
 
     // ------------------------------------------------------------------ 迷你浮窗
     private fun setupMiniBar() {
@@ -260,7 +320,6 @@ class Overlay(val svc: GridService) {
     private fun applyMode() {
         val glp = grid.layoutParams as FrameLayout.LayoutParams
         if (mini) {
-            control.visibility = View.GONE
             miniBar.visibility = View.VISIBLE
             shield.visibility = View.VISIBLE
             glp.width = fullW; glp.height = fullH; glp.topMargin = dp(miniBarDp)
@@ -271,7 +330,6 @@ class Overlay(val svc: GridService) {
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             root.clipToOutline = true
         } else {
-            control.visibility = View.VISIBLE
             miniBar.visibility = View.GONE
             shield.visibility = if (locked) View.VISIBLE else View.GONE
             grid.scaleX = 1f; grid.scaleY = 1f
@@ -286,9 +344,8 @@ class Overlay(val svc: GridService) {
         applyPadding()
         grid.layoutParams = glp
         (shield.layoutParams as FrameLayout.LayoutParams).let { it.topMargin = if (mini) dp(miniBarDp) else dp(barDp); shield.layoutParams = it }
-        val clp = control.layoutParams as FrameLayout.LayoutParams
-        clp.height = if (expanded) -1 else dp(barDp)
-        control.layoutParams = clp
+        (popupHost.layoutParams as FrameLayout.LayoutParams).let { it.topMargin = if (mini) 0 else dp(barDp); popupHost.layoutParams = it }
+        updateCtl()
         update()
         if (!mini) grid.post { layoutCells() }
     }
@@ -337,6 +394,8 @@ class Overlay(val svc: GridService) {
     fun show() {
         if (attached) return
         wm.addView(root, lp)
+        updateCtl()
+        wm.addView(ctl, ctlLp)
         attached = true
         try {
             @Suppress("DEPRECATION")
@@ -349,7 +408,9 @@ class Overlay(val svc: GridService) {
     fun destroy() {
         try { svc.unregisterReceiver(homeKey) } catch (_: Exception) { }
         cells.values.forEach { it.close() }
-        try { control.destroy() } catch (_: Exception) { }
+        root.removeCallbacks(raiseLater)
+        if (attached) try { wm.removeViewImmediate(ctl) } catch (_: Exception) { }
+        try { ctl.removeAllViews(); control.destroy() } catch (_: Exception) { }
         if (attached) try { wm.removeView(root) } catch (_: Exception) { }
         attached = false
     }

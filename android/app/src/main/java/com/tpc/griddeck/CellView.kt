@@ -3,7 +3,6 @@ package com.tpc.griddeck
 import android.annotation.SuppressLint
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.http.SslError
 import android.os.Message
 import android.os.SystemClock
@@ -78,7 +77,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     private val countWord = TextView(context)
     private val countText = TextView(context)
     private val strip = View(context)
-    private val markerLayer = FrameLayout(context)
+    private val markerLayer = MarkerLayer(context, { ov.scaleNow() }) { i, dx, dy -> markerMoved(i, dx, dy) }
     private val retry = Runnable { if (!ready && live && url.isNotEmpty()) { Lg.w("[$slot] 斷線重試"); reload() } }
 
     init {
@@ -176,6 +175,14 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
 
     fun reload() { val r = remote; if (r != null) r.reload() else web?.reload() }
 
+    /** 這一格回上一頁 */
+    fun goBack() {
+        val r = remote; val w = web
+        if (r != null) r.back() else if (w != null && w.canGoBack()) w.goBack() else noBack()
+    }
+    fun noBack() = ov.svc.bridge.emit("noback", JSONObject().put("slot", slot))
+    fun windowUp() { ov.cellWindowUp(); syncRemote() }
+
     fun close() {
         removeCallbacks(retry)
         if (!live) return
@@ -223,7 +230,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         val r = remote ?: return
         val loc = IntArray(2)
         getLocationOnScreen(loc)
-        val vis = ov.remoteVisible() && visibility == View.VISIBLE && isShown && width > 0
+        val vis = r.windowUp && ov.remoteVisible() && visibility == View.VISIBLE && isShown && width > 0
         r.layout(loc[0], loc[1], width, height, ov.scaleNow(), vis, !ov.mini, vis && !ov.mini)
     }
     fun onPageStop(ok: Boolean) {
@@ -353,51 +360,12 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     }
 
     // ---------------------------------------------------------------- 位置圓點（設定時顯示，可拖曳）
-    fun showMarkers(points: List<Pair<Double, Double>>, names: List<String>) {
-        markerLayer.removeAllViews()
-        remote?.let { r ->
-            val arr = org.json.JSONArray()
-            points.forEachIndexed { i, p -> arr.put(JSONObject().put("dx", p.first).put("dy", p.second).put("name", names.getOrElse(i) { "${i + 1}" })) }
-            r.markers(arr.toString()); return
-        }
-        for ((i, p) in points.withIndex()) {
-            val size = ov.dp(34)
-            val dot = TextView(context).apply {
-                text = names.getOrElse(i) { "${i + 1}" }
-                setTextColor(Color.WHITE); textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(if (names.getOrElse(i) { "" }.endsWith("′")) Color.parseColor("#CC38BDF8") else Color.parseColor("#CCF43F5E"))
-                    setStroke(ov.dp(2), Color.WHITE)
-                }
-            }
-            val lp = LayoutParams(size, size)
-            markerLayer.addView(dot, lp)
-            markerLayer.post {
-                dot.x = width - ov.dp(p.first) - size / 2f
-                dot.y = height - ov.dp(p.second) - size / 2f
-            }
-            var ox = 0f; var oy = 0f; var sx = 0f; var sy = 0f
-            dot.setOnTouchListener { v, e ->
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = v.x; oy = v.y }
-                    MotionEvent.ACTION_MOVE -> {
-                        v.x = (ox + e.rawX - sx).coerceIn(-size / 2f, width - size / 2f)
-                        v.y = (oy + e.rawY - sy).coerceIn(-size / 2f, height - size / 2f)
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        val cx = v.x + size / 2f; val cy = v.y + size / 2f
-                        val d = ov.svc.resources.displayMetrics.density
-                        ov.svc.bridge.emit("marker", JSONObject().put("slot", slot).put("i", i)
-                            .put("dx", Math.round((width - cx) / d * 10) / 10.0).put("dy", Math.round((height - cy) / d * 10) / 10.0))
-                    }
-                }
-                true
-            }
-        }
+    fun showMarkers(json: String) {
+        val r = remote
+        if (r != null) r.markers(json) else markerLayer.show(json)
     }
 
-    fun hideMarkers() { markerLayer.removeAllViews(); remote?.hideMarkers() }
+    fun hideMarkers() { markerLayer.clear(); remote?.hideMarkers() }
 
     companion object {
         /** 電腦版網頁（跟 Chrome 的「要求電腦版網站」一樣），網頁才不會一直叫你下載 App */

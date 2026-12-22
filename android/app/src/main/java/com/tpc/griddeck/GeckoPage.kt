@@ -36,6 +36,7 @@ class GeckoPage(
     val session: GeckoSession
     val view: GeckoView = GeckoView(ctx)
     var title = ""; private set
+    @Volatile private var canBack = false
 
     private val settings: GeckoSessionSettings = GeckoSessionSettings.Builder()
         .contextId("gd_" + profile.replace(Regex("[^A-Za-z0-9_-]"), "_"))
@@ -60,6 +61,7 @@ class GeckoPage(
             override fun onFirstContentfulPaint(s: GeckoSession) { if (!isPopup) host.log("畫面出來了") }
         }
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
+            override fun onCanGoBack(s: GeckoSession, canGoBack: Boolean) { canBack = canGoBack }
             override fun onLoadRequest(s: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 val u = request.uri
                 // 叫你打開 App 的連結（intent://、market:// 之類）一律擋掉，留在網頁版
@@ -89,6 +91,8 @@ class GeckoPage(
 
     fun load(url: String) { session.loadUri(url) }
     fun reload() { session.reload() }
+    /** 上一頁；沒有上一頁就回 false */
+    fun goBack(): Boolean { if (!canBack) return false; session.goBack(); return true }
 
     fun close() {
         try { view.releaseSession() } catch (_: Exception) { }

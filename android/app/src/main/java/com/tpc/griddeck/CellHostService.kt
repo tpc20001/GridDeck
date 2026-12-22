@@ -59,7 +59,7 @@ open class CellHostService : Service() {
     private lateinit var labelView: TextView
     private lateinit var countText: TextView
     private lateinit var strip: View
-    private lateinit var markerLayer: FrameLayout
+    private lateinit var markerLayer: MarkerLayer
     private lateinit var shield: View
     private lateinit var popupBox: FrameLayout
     private var curW = 0; private var curH = 0; private var curScale = 1f
@@ -106,13 +106,14 @@ open class CellHostService : Service() {
             OPEN -> open(b.getString("profile") ?: "", b.getString("url") ?: "", b.getBoolean("desktop", true), b.getString("tag") ?: "?")
             NAV -> { url = b.getString("url") ?: ""; if (url.isNotBlank()) { setStatus(1); page?.load(url) } }
             RELOAD -> page?.reload()
+            BACK -> if (popup != null) pageHost.closePopup() else if (page?.goBack() != true) send(R_NOBACK)
             LAYOUT -> layout(b.getInt("x"), b.getInt("y"), b.getInt("w"), b.getInt("h"), b.getFloat("scale", 1f),
                 b.getBoolean("visible"), b.getBoolean("focusable"), b.getBoolean("touchable"))
             LABEL -> setLabel(b.getString("text") ?: "")
             COUNT -> if (root != null) countText.text = String.format("%05d", b.getInt("n"))
             TOUCH -> touch(b.getInt("action"), b.getFloat("x"), b.getFloat("y"), b.getLong("down"))
             MARKERS -> showMarkers(b.getString("json") ?: "[]")
-            HIDE_MARKERS -> if (root != null) markerLayer.removeAllViews()
+            HIDE_MARKERS -> if (root != null) markerLayer.clear()
             LOCK -> if (root != null) shield.visibility = if (b.getBoolean("on")) View.VISIBLE else View.GONE
             EVAL -> evalInfo(b.getString("id") ?: "")
             ZOOM -> { zoom = b.getFloat("z", 1f).coerceIn(0.3f, 3f); applyZoom() }
@@ -148,6 +149,7 @@ open class CellHostService : Service() {
             log("帳號不同，這個程序要重開"); send(R_GONE); quit(); return
         }
         buildWindow()
+        send(R_WIN)
         page?.close(); holder.removeAllViews()
         painted = false
         val p = GeckoPage(pageHost, this, runtime!!, profile, desk)
@@ -230,7 +232,9 @@ open class CellHostService : Service() {
         countBox.addView(countText)
         content.addView(countBox, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply { setMargins(0, dp(8), dp(6), 0) })
 
-        markerLayer = FrameLayout(this)
+        markerLayer = MarkerLayer(this, { curScale }) { i, dx, dy ->
+            send(R_MARKER) { putInt("i", i); putDouble("dx", dx); putDouble("dy", dy) }
+        }
         content.addView(markerLayer, FrameLayout.LayoutParams(-1, -1))
 
         // 跑的時候鎖住：手碰到不會干擾自動點擊；點一下＝那一格的選單
@@ -336,50 +340,7 @@ open class CellHostService : Service() {
     }
 
     // ------------------------------------------------------------------ 位置圓點（可拖曳）
-    private fun showMarkers(json: String) {
-        if (root == null) return
-        markerLayer.removeAllViews()
-        val arr = JSONArray(json)
-        for (i in 0 until arr.length()) {
-            val o = arr.getJSONObject(i)
-            val name = o.optString("name", "${i + 1}")
-            val size = dp(34)
-            val dot = TextView(this).apply {
-                text = name; setTextColor(Color.WHITE); textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(if (name.endsWith("′")) Color.parseColor("#CC38BDF8") else Color.parseColor("#CCF43F5E"))
-                    setStroke(dp(2), Color.WHITE)
-                }
-            }
-            markerLayer.addView(dot, FrameLayout.LayoutParams(size, size))
-            val dx = o.getDouble("dx"); val dy = o.getDouble("dy")
-            markerLayer.post {
-                dot.x = markerLayer.width - dp(dx) - size / 2f
-                dot.y = markerLayer.height - dp(dy) - size / 2f
-            }
-            var ox = 0f; var oy = 0f; var sx = 0f; var sy = 0f
-            dot.setOnTouchListener { v, e ->
-                val s = if (curScale > 0) curScale else 1f
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = v.x; oy = v.y }
-                    MotionEvent.ACTION_MOVE -> {
-                        v.x = (ox + (e.rawX - sx) / s).coerceIn(-size / 2f, markerLayer.width - size / 2f)
-                        v.y = (oy + (e.rawY - sy) / s).coerceIn(-size / 2f, markerLayer.height - size / 2f)
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        val cx = v.x + size / 2f; val cy = v.y + size / 2f
-                        send(R_MARKER) {
-                            putInt("i", i)
-                            putDouble("dx", Math.round((markerLayer.width - cx) / density * 10) / 10.0)
-                            putDouble("dy", Math.round((markerLayer.height - cy) / density * 10) / 10.0)
-                        }
-                    }
-                }
-                true
-            }
-        }
-    }
+    private fun showMarkers(json: String) { if (root != null) markerLayer.show(json) }
 
     // ------------------------------------------------------------------ 結束（換帳號、關格子）：整個程序收掉，記憶體全部還回去
     private var quitting = false
@@ -397,7 +358,8 @@ open class CellHostService : Service() {
 
     companion object {
         const val OPEN = 1; const val NAV = 2; const val RELOAD = 3; const val LAYOUT = 4; const val LABEL = 5; const val COUNT = 6
-        const val TOUCH = 7; const val MARKERS = 8; const val HIDE_MARKERS = 9; const val LOCK = 10; const val EVAL = 11; const val QUIT = 12; const val ZOOM = 13
+        const val TOUCH = 7; const val MARKERS = 8; const val HIDE_MARKERS = 9; const val LOCK = 10; const val EVAL = 11; const val QUIT = 12; const val ZOOM = 13; const val BACK = 14
+        const val R_NOBACK = 120; const val R_WIN = 121
         const val BASE_WIDTH = 980f
         const val R_START = 101; const val R_PAGE = 102; const val R_ACT = 103; const val R_MENU = 104; const val R_BACK = 105
         const val R_MARKER = 106; const val R_EVAL = 107; const val R_GONE = 108

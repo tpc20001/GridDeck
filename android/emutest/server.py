@@ -5,7 +5,7 @@ PAGE = """<!doctype html><meta name=viewport content="width=device-width"><title
 const c=document.getElementById('c'),x=c.getContext('2d');let n=0,f=0,last={};
 function sz(){c.width=innerWidth;c.height=innerHeight}sz();onresize=sz;
 function send(o){fetch('/ev',{method:'POST',body:JSON.stringify(o)})}
-c.addEventListener('pointerdown',e=>{n++;last={x:e.clientX,y:e.clientY,t:e.isTrusted}});
+c.addEventListener('pointerdown',e=>{if(e.clientX<innerWidth*.12&&e.clientY>innerHeight*.88){location.href='/p2';return}n++;last={x:e.clientX,y:e.clientY,t:e.isTrusted}});
 function d(t){f++;x.fillStyle='hsl('+(ID%360)+' 60% 30%)';x.fillRect(0,0,c.width,c.height);
 x.fillStyle='#fff';x.font='48px sans-serif';x.fillText('ID '+ID+' hits '+n,20,c.height/2);
 x.beginPath();x.arc(c.width/2+Math.sin(t/400)*100,c.height*.7,20,0,7);x.fill();if(last.x){x.fillStyle='red';x.fillRect(last.x-8,last.y-8,16,16)}}
@@ -16,6 +16,8 @@ class H(http.server.BaseHTTPRequestHandler):
         k = http.cookies.SimpleCookie(self.headers.get('Cookie', ''))
         return (k['gid'].value, False) if 'gid' in k else (str(random.randint(1000, 9999)), True)
     def do_GET(self):
+        if self.path == '/p2':
+            self.send_response(200); self.send_header('Content-Type', 'text/html'); self.end_headers(); self.wfile.write(b'<body style="background:#fff;font-size:90px">PAGE 2'); return
         if self.path != '/': self.send_response(404); self.end_headers(); return
         i, new = self.cid(); b = PAGE.replace('ID+', '%s+' % i).replace('(ID%', '(%s%%' % i).encode()
         print(time.strftime('%T'), 'LOAD', i, 'new' if new else 'returning', flush=True)

@@ -40,6 +40,8 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
     private var out: Messenger? = null
     private val pending = ArrayList<Message>()
     var alive = false; private set
+    /** 那一格的小視窗建好了（建好之後，主控列視窗要重新疊到最上面） */
+    var windowUp = false; private set
     private var bound = false
     private val evalCbs = HashMap<String, (String) -> Unit>()
 
@@ -59,6 +61,7 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
 
     fun nav(url: String) = send(CellHostService.NAV) { putString("url", url) }
     fun reload() = send(CellHostService.RELOAD)
+    fun back() = send(CellHostService.BACK)
     fun label(t: String) = send(CellHostService.LABEL) { putString("text", t) }
     fun count(n: Int) = send(CellHostService.COUNT) { putInt("n", n) }
     fun lock(on: Boolean) = send(CellHostService.LOCK) { putBoolean("on", on) }
@@ -126,6 +129,8 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
             CellHostService.R_ACT -> cell.onActivity()
             CellHostService.R_MENU -> cell.menu()
             CellHostService.R_BACK -> cell.backKey()
+            CellHostService.R_NOBACK -> cell.noBack()
+            CellHostService.R_WIN -> { windowUp = true; cell.windowUp() }
             CellHostService.R_MARKER -> cell.markerMoved(b.getInt("i"), b.getDouble("dx"), b.getDouble("dy"))
             CellHostService.R_EVAL -> evalCbs.remove(b.getString("id") ?: "")?.invoke(b.getString("text") ?: "")
             CellHostService.R_GONE -> { if (alive) cell.onRemoteGone() }

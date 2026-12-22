@@ -5,7 +5,7 @@
 
 // ============================================================ 原生橋（在電腦瀏覽器打開時用假的，方便測試畫面）
 // 原生物件不能直接改它的方法，所以包一層：每個方法都轉呼叫原生；沒有原生（在電腦瀏覽器打開）就用假的
-const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','windowOpts','zoom','open','close','navigate','reload','label','count','mute',
+const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','windowOpts','zoom','open','close','navigate','reload','back','label','count','mute',
   'cellInfo','evalIn','deleteAccountData','run','stop','stopAll','pause','minGap','tapOnce','markers','hideMarkers','progress','running',
   'toast','log','logs','save','load','exportFile','importFile','openSettings','autoStart','openUrl','checkUpdate','applyUpdate','installApk','reloadUi','exit'];
 const FAKE = {
@@ -104,6 +104,13 @@ function toast(t) {
 }
 function log(t) { try { N.log(t); } catch (e) {} }
 
+// 詢問視窗、設定都關了才把主控列縮回一條；晚一點點縮，連續跳兩個視窗時才不會閃
+let collapseT = 0;
+function collapseSoon() {
+  clearTimeout(collapseT);
+  collapseT = setTimeout(() => { if (!panelOpen && !$('#modal').classList.contains('show')) N.expand(false); }, 150);
+}
+
 // 自己畫的對話框（不能用 alert/confirm）
 function ask(text, buttons) {
   return new Promise(res => {
@@ -111,9 +118,10 @@ function ask(text, buttons) {
     const box = $('#mBtns'); box.innerHTML = '';
     buttons.forEach(([label, val, cls]) => {
       const b = document.createElement('button'); b.textContent = label; if (cls) b.className = cls;
-      b.onclick = () => { $('#modal').classList.remove('show'); if (!panelOpen) N.expand(false); res(val); };
+      b.onclick = () => { $('#modal').classList.remove('show'); collapseSoon(); res(val); };
       box.appendChild(b);
     });
+    clearTimeout(collapseT);
     N.expand(true);
     $('#modal').classList.add('show');
   });
@@ -153,12 +161,18 @@ window.onNative = function (type, d) {
     case 'eval': if (evalCb[d.id]) { evalCb[d.id](d.result); delete evalCb[d.id]; } break;
     case 'mini': break;
     case 'back': if ($('#modal').classList.contains('show')) { $('#mBtns button') && $('#mBtns button').click(); } else closePanel(); break;
-    case 'cellmenu': cellMenu(d.slot); break;
+    case 'cellmenu':
+      if (running && !paused && S.lockGrid) { if (Date.now() - lockTip > 2500) { lockTip = Date.now(); toast('🔒 鎖住中，要操作先按「⏸ 暫停」'); } }
+      else cellMenu(d.slot);
+      break;
+    case 'noback': toast('這格沒有上一頁了'); break;
+    case 'ime': document.documentElement.style.setProperty('--ime', (d.h || 0) + 'px'); if (d.h && document.activeElement && document.activeElement.scrollIntoView) setTimeout(() => document.activeElement.scrollIntoView({ block: 'center' }), 60); break;
     case 'unfocus': focused = -1; $('#bUnfocus').style.display = 'none'; break;
     case 'exitAsk': exitAsk(); break;
   }
 };
 const evalCb = {};
+let lockTip = 0;
 
 /** 點格子左上角編號：這一格的選單 */
 let focused = -1;
@@ -168,12 +182,14 @@ async function cellMenu(slot) {
   const isLive = live[slot] !== undefined;
   const opts = [['取消', '']];
   if (!isLive && a) opts.push(['開啟', 'open']);
+  if (isLive) opts.push(['← 上一頁', 'back', 'primary']);
   opts.push([`🔍 縮放（${Math.round((+(S.zooms[slot] || 1)) * 100)}%）`, 'zoom']);
   if (isLive) opts.push([focused === slot ? '⤡ 還原' : '⤢ 放大', 'focus'], ['⟳ 重新整理', 'reload'], ['🔇 靜音／取消', 'mute'], ['✕ 關閉這格', 'close', 'danger']);
   const r = await ask(`${name}`, opts);
   if (r === 'open') openAcc(a);
   if (r === 'zoom') zoomMenu(slot);
   if (r === 'focus') { focused = focused === slot ? -1 : slot; N.focus(focused); $('#bUnfocus').style.display = focused >= 0 ? '' : 'none'; }
+  if (r === 'back') N.back(slot);
   if (r === 'reload') N.reload(slot);
   if (r === 'mute') { cellMuted[slot] = !cellMuted[slot]; N.mute(slot, !!cellMuted[slot]); toast(cellMuted[slot] ? '已靜音' : '已取消靜音'); }
   if (r === 'close') { if (running && cur && slotOf(cur.a) === slot) { toast('這格正在點，先停止'); return; } closeSlot(slot); }
@@ -233,7 +249,7 @@ function showBatch(b, openAll) {
     const a = list[i];
     N.label(i, a ? a.label : '');
     N.count(i, a ? a.count % 100000 : 0);
-    if (a && openAll && a.on && urlOf(a)) openAcc(a); else if (!a || !openAll) { if (!a) { N.close(i); ready[i] = false; } }
+    if (a && openAll && a.on && urlOf(a)) openAcc(a); else if (!a) closeSlot(i);   // 這一批沒有這麼多帳號：真的關掉，下次輪回來才會重開
   }
   $('#batchChip').textContent = `第 ${b + 1} 批／共 ${batches()} 批`;
 }
@@ -310,8 +326,12 @@ function addTaps(a, n) {
   save();
 }
 
+/** 這一步在某一格的位置：那一格自己調過就用自己的，不然用共用的 */
+const posOf = (s, slot) => Object.assign({ dx: +s.dx, dy: +s.dy, dx2: +s.dx2, dy2: +s.dy2 }, (s.per && s.per[slot]) || {});
+
 function jobSpec(slot, tag) {
-  return JSON.stringify({ slot, tag, rounds: S.rounds, roundGap: S.roundGap, jitter: S.jitter, steps: S.steps.filter(s => s.enabled) });
+  return JSON.stringify({ slot, tag, rounds: S.rounds, roundGap: S.roundGap, jitter: S.jitter,
+    steps: S.steps.filter(s => s.enabled).map(s => { const o = Object.assign({}, s, posOf(s, slot)); delete o.per; return o; }) });
 }
 
 async function runJob(a, slot) {
@@ -319,6 +339,7 @@ async function runJob(a, slot) {
   N.run(jobSpec(slot, tag));
   const d = await waitFor('done', x => x.tag === tag);
   addTaps(a, d ? d.taps : 0);
+  log(`${a.label}（第 ${slot + 1} 格）送出 ${d ? d.taps : 0} 下`);
   return d;
 }
 let jobSeq = 0;
@@ -327,6 +348,7 @@ async function start() {
   if (running) return;
   if (!S.url && !S.accounts.some(a => a.url)) { openPanel('urls'); toast('先填遊戲網址'); return; }
   if (!S.steps.some(s => s.enabled)) { openPanel('click'); toast('先設定點擊步驟'); return; }
+  if (posOn) togglePos();
   running = true; paused = false; runId++; startedAt = Date.now(); pausedMs = 0; cur = null;
   S.wasRunning = true; saveNow();
   N.minGap(S.mode === 'deal' ? dealGap() : S.minGap);
@@ -358,6 +380,7 @@ async function stop() {
 }
 
 function togglePause() {
+  if (paused && posOn) togglePos();
   paused = !paused;
   N.pause(paused);
   N.lock(!paused && !!S.lockGrid);   // 暫停＝介入：手可以操作網頁
@@ -543,31 +566,53 @@ function scheduleTick() {
 }
 
 // ============================================================ 🎯 點擊位置（拖曳圓點）
-let posSlot = -1;
-function togglePos() {
-  if (posSlot >= 0) { N.hideMarkers(); posSlot = -1; $('#bPos').classList.remove('on'); $('#bPos').textContent = '🎯 位置'; saveNow(); toast('位置已存好'); return; }
-  const slots = Object.keys(live).map(Number);
-  if (!slots.length) { const a = accOfBatch(S.batch)[0]; if (a) openAcc(a); }
-  posSlot = Object.keys(live).length ? +Object.keys(live)[0] : 0;
-  closePanel();
-  const pts = [];
+// 四格都會出現圓點。「四格一起」＝拖哪一格，四格一起動同樣的距離；「各自調」＝只動那一格。
+let posOn = false, posEach = false;
+function markerList(slot) {   // 圓點編號 → 哪一步、是不是滑動終點
+  const r = [];
   S.steps.forEach((s, i) => {
-    pts.push({ dx: +s.dx, dy: +s.dy, name: String(i + 1) });
-    if (s.mode === 'swipe') pts.push({ dx: +s.dx2, dy: +s.dy2, name: (i + 1) + '′' });
+    const p = posOf(s, slot); const own = s.per && s.per[slot];
+    r.push({ s, a: 'dx', b: 'dy', dx: p.dx, dy: p.dy, name: String(i + 1), color: own ? '#F59E0B' : '' });
+    if (s.mode === 'swipe') r.push({ s, a: 'dx2', b: 'dy2', dx: p.dx2, dy: p.dy2, name: (i + 1) + '′', color: '' });
   });
-  N.markers(posSlot, JSON.stringify(pts));
-  $('#bPos').classList.add('on'); $('#bPos').textContent = '✔ 位置設好了';
-  toast('拖曳圓點到要點的位置（1、2、3 是步驟；′ 是滑動的終點），好了再按一次');
+  return r;
+}
+function drawMarkers() {
+  Object.keys(live).forEach(k => N.markers(+k, JSON.stringify(markerList(+k).map(m => ({ dx: m.dx, dy: m.dy, name: m.name, color: m.color })))));
+}
+function refreshPos() {
+  document.body.classList.toggle('pos', posOn);
+  $('#bPos').classList.toggle('on', posOn); $('#bPos').textContent = posOn ? '✔ 位置設好了' : '🎯 位置';
+  $('#bPosAll').classList.toggle('on', !posEach); $('#bPosEach').classList.toggle('on', posEach);
+}
+function togglePos() {
+  if (posOn) { N.hideMarkers(); posOn = false; refreshPos(); saveNow(); refreshBar(); toast('位置已存好'); return; }
+  if (running && !paused) { toast('先按「⏸ 暫停」再設定位置'); return; }
+  if (!Object.keys(live).length) { const a = accOfBatch(S.batch)[0]; if (a) openAcc(a); }
+  closePanel();
+  posOn = true; posEach = false; refreshPos(); drawMarkers();
+  toast('按住圓點往旁邊拉開約 2 公分，圓點就會隔著距離跟著手指走');
 }
 function onMarker(d) {
-  let k = 0;
-  for (let i = 0; i < S.steps.length; i++) {
-    const s = S.steps[i];
-    if (k === d.i) { s.dx = d.dx; s.dy = d.dy; break; } k++;
-    if (s.mode === 'swipe') { if (k === d.i) { s.dx2 = d.dx; s.dy2 = d.dy; break; } k++; }
+  const m = markerList(d.slot)[d.i]; if (!m) return;
+  const s = m.s, mx = d.dx - m.dx, my = d.dy - m.dy;
+  if (posEach) {
+    s.per = s.per || {};
+    s.per[d.slot] = Object.assign(posOf(s, d.slot), { [m.a]: d.dx, [m.b]: d.dy });
+  } else {
+    const r1 = (v) => Math.round(v * 10) / 10;
+    s[m.a] = r1(+s[m.a] + mx); s[m.b] = r1(+s[m.b] + my);
+    Object.values(s.per || {}).forEach(p => { p[m.a] = r1(p[m.a] + mx); p[m.b] = r1(p[m.b] + my); });
   }
   save();
+  if (posOn) drawMarkers();
 }
+$('#bPosAll').onclick = () => { posEach = false; refreshPos(); toast('拖任何一格，四格一起動'); };
+$('#bPosEach').onclick = () => { posEach = true; refreshPos(); toast('只動你拖的那一格（調過的圓點會變橘色）'); };
+$('#bPosSame').onclick = async () => {
+  if (!(await confirmBox('四格都改回同一個位置？（各自調過的會清掉）', '都一樣'))) return;
+  S.steps.forEach(s => { delete s.per; }); save(); drawMarkers();
+};
 
 // ============================================================ 設定面板
 let panelOpen = false, lastTab = '';
@@ -577,6 +622,7 @@ const TABS = [
 ];
 function openPanel(tab) {
   panelOpen = true; lastTab = tab;
+  clearTimeout(collapseT);
   N.expand(true);
   $('#panel').classList.add('show');
   $('#tabs').innerHTML = TABS.map(([k, t]) => `<button data-k="${k}" class="${k === tab ? 'on' : ''}">${t}</button>`).join('') +
@@ -588,7 +634,7 @@ function closePanel() {
   if (!panelOpen) return;
   panelOpen = false;
   $('#panel').classList.remove('show');
-  N.expand(false);
+  collapseSoon();
   saveNow(); refreshBar();
 }
 function render(tab) {
@@ -692,7 +738,7 @@ const VIEWS = {
       ${sw('autoRotate', '自動換批', '這一批跑完自動換下一批（例如 7 批 × 4 格＝28 個帳號），全部輪完才算一圈', 'est')}
       <div class="card" id="est">${estHtml()}</div>
       <h3>點擊步驟</h3>
-      <div class="hint">位置是「離格子右下角多遠」，格子大小變了也跟著。按主控列「🎯 位置」可以直接拖圓點設定。自動點擊送的是真的觸控，遊戲中間的大畫面也點得到。</div>
+      <div class="hint">位置是「離格子右下角多遠」，格子大小變了也跟著。按主控列「🎯 位置」可以直接拖圓點設定，也可以每一格各自微調（這裡的數字是四格共用的位置）。自動點擊送的是真的觸控，遊戲中間的大畫面也點得到。</div>
       ${steps}
       <button id="addStep" class="primary">＋ 新增步驟</button>`;
   },
@@ -736,7 +782,7 @@ const VIEWS = {
       ${sw('keepScreen', '跑的時候螢幕不關', '螢幕關掉時，有些遊戲會停住不動，建議打開')}
       <div class="grid2">${num('topPad', '主控列再往下移（dp，空白＝自動）', 1, 'topPad')}</div>
       <div class="hint">按上面的按鈕常常按到平板的狀態列（時間、電量）時，把這個數字加大。</div>
-      ${sw('lockGrid', '跑的時候鎖住格子', '手碰到格子不會干擾自動點擊；點格子會出現那一格的選單。按「⏸ 暫停」就解開，可以自己操作。')}
+      ${sw('lockGrid', '跑的時候鎖住格子', '手碰到格子不會干擾自動點擊；按格子完全沒反應，只有上面的按鈕能按。按「⏸ 暫停」就解開，可以自己操作。')}
       <h3>排程</h3>
       ${sw('schedule.on', '照時間自動開始／停止', '')}
       <div class="grid2">
@@ -801,7 +847,7 @@ const VIEWS = {
       <div class="card hint" style="color:var(--text)">
       1. 「👥 帳號」：加帳號（001、002…），每個按「🔑 登入」登一次。<br>
       2. 「🌐 網址」：填遊戲網址，按「套用」。<br>
-      3. 「🖱 點擊」：設定步驟（例如連點 300 下、間隔 0.08 秒），再按主控列「🎯 位置」拖圓點到要點的地方。<br>
+      3. 「🖱 點擊」：設定步驟（例如連點 300 下、間隔 0.08 秒），再按主控列「🎯 位置」拖圓點到要點的地方：按住圓點往旁邊拉開約 2 公分，圓點就會隔著距離跟著手指走，不會被擋住。某一格對不準，按「各自調」單獨拖那一格。<br>
       4. 按「▶ 開始」。一格一輪會自動：載入 → 點 → 換下一個帳號 → 換下一批 → 下一圈。<br>
       5. 想做別的事：按「➖ 迷你」縮成小浮窗，照樣在跑。浮窗可以拖、可以用 ＋／－ 調大小。<br>
       6. 想自己操作一下：按「⏸ 暫停」（通知列、迷你浮窗也有），好了再按繼續。</div>
@@ -1017,3 +1063,7 @@ function boot() {
   else if (!S.url) setTimeout(() => openPanel('help'), 600);
 }
 boot();
+
+// 點視窗外面（淡化的地方）＝關掉
+$('#panel').onclick = (e) => { if (e.target.id === 'panel') closePanel(); };
+$('#modal').onclick = (e) => { if (e.target.id === 'modal') { const b = $('#mBtns button'); if (b) b.click(); } };
