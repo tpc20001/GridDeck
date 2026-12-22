@@ -21,7 +21,8 @@ android {
         versionName = ver
         buildConfigField("int", "SHELL", shellLevel.toString())
         // 平板都是 64 位元 ARM；只放這一種，APK 才不會太大
-        ndk { abiFilters += listOf(System.getenv("GD_ABI") ?: "arm64-v8a")   // 模擬器測試用 x86_64 }
+        // 模擬器測試用 GD_ABI=x86_64
+        ndk { abiFilters += listOf(System.getenv("GD_ABI") ?: "arm64-v8a") }
     }
 
     buildFeatures { buildConfig = true }
