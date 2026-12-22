@@ -50,6 +50,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     lint { checkReleaseBuilds = false; abortOnError = false }
+    // Firefox 核心的 .so 壓縮放進 APK，下載檔小很多
+    packaging { jniLibs { useLegacyPackaging = true } }
 }
 
 dependencies {

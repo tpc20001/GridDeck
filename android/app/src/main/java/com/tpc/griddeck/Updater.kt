@@ -84,6 +84,42 @@ object Updater {
         }
     }
 
+    /** 在 App 裡下載新版 APK，下載完直接跳出系統的安裝畫面（同簽章，蓋過去，登入不會掉） */
+    fun installApk(ctx: Context, url: String, progress: (Int) -> Unit, done: (Boolean, String) -> Unit) = thread {
+        try {
+            val dir = File(ctx.cacheDir, "apk").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val f = File(dir, "GridDeck.apk")
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.setRequestProperty("User-Agent", "GridDeck-Android")
+            c.instanceFollowRedirects = true
+            c.connectTimeout = 15000; c.readTimeout = 60000
+            val total = c.contentLengthLong
+            var got = 0L; var last = -1
+            c.inputStream.use { inp ->
+                f.outputStream().use { out ->
+                    val buf = ByteArray(64 * 1024)
+                    while (true) {
+                        val n = inp.read(buf); if (n < 0) break
+                        out.write(buf, 0, n); got += n
+                        if (total > 0) { val pct = (got * 100 / total).toInt(); if (pct != last) { last = pct; progress(pct) } }
+                    }
+                }
+            }
+            if (total > 0 && got < total) { done(false, "下載不完整，請再按一次"); return@thread }
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+            val i = android.content.Intent(android.content.Intent.ACTION_VIEW)
+                .setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            ctx.startActivity(i)
+            Lg.w("新版 APK 下載好了，打開安裝畫面")
+            done(true, "下載好了，請在安裝畫面按「更新」")
+        } catch (e: Exception) {
+            Lg.w("下載 APK 失敗：${e.message}")
+            done(false, "下載失敗：${e.message}")
+        }
+    }
+
     fun installWeb(ctx: Context, url: String, cb: (Boolean, String) -> Unit) = thread {
         val tmp = File(ctx.cacheDir, "web_new")
         try {

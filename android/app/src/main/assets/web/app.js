@@ -7,7 +7,7 @@
 // 原生物件不能直接改它的方法，所以包一層：每個方法都轉呼叫原生；沒有原生（在電腦瀏覽器打開）就用假的
 const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','open','close','navigate','reload','label','count','mute',
   'cellInfo','evalIn','deleteAccountData','run','stop','stopAll','pause','minGap','tapOnce','markers','hideMarkers','progress','running',
-  'toast','log','logs','save','load','exportFile','importFile','openSettings','autoStart','openUrl','checkUpdate','applyUpdate','reloadUi','exit'];
+  'toast','log','logs','save','load','exportFile','importFile','openSettings','autoStart','openUrl','checkUpdate','applyUpdate','installApk','reloadUi','exit'];
 const FAKE = {
   info: () => JSON.stringify({ version: 'dev', shell: 0, web: 'dev', multiProfile: true, webview: 'browser', android: '-', model: 'PC' }),
   memory: () => JSON.stringify({ totalMB: 12000, availMB: 6000, low: false, live: 0 }),
@@ -143,6 +143,8 @@ window.onNative = function (type, d) {
     case 'lowmem': onLowMem(); break;
     case 'update': onUpdateInfo(d); break;
     case 'updated': toast(d.msg); break;
+    case 'apkprog': { const el = $('#uOut'); if (el) el.textContent = `下載新版 App 中… ${d.pct}%`; else if (d.pct % 20 === 0) N.progress(`下載新版 App ${d.pct}%`); break; }
+    case 'apk': { const el = $('#uOut'); if (el) el.textContent = d.msg; toast(d.msg); break; }
     case 'import': doImport(d.text); break;
     case 'eval': if (evalCb[d.id]) { evalCb[d.id](d.result); delete evalCb[d.id]; } break;
     case 'mini': break;
@@ -916,8 +918,14 @@ function onUpdateInfo(d) {
   if (!d.ok) { el.textContent = d.msg; return; }
   if (!d.newer) { el.innerHTML = `已經是最新版（V${esc(d.current)}）`; return; }
   if (d.needApk) {
-    el.innerHTML = `有新版 V${esc(d.version)}，這次要下載新的 App（APK）蓋過去，登入不會掉。<div class="row"><button id="uApk" class="primary">下載 APK</button></div>`;
-    $('#uApk').onclick = () => N.openUrl(d.apk || d.page);
+    el.innerHTML = `有新版 V${esc(d.version)}，這次要換新的 App（直接蓋過去，設定和登入都不會掉）。<div class="row"><button id="uApk" class="primary">⬇ 下載並安裝</button></div>`;
+    $('#uApk').onclick = async () => {
+      if (!d.apk) { N.openUrl(d.page); return; }
+      if (running && !(await confirmBox('自動點擊會停止，裝好再按開始。要更新嗎？', '更新'))) return;
+      if (running) await stop();
+      saveNow(); el.textContent = '準備下載…';
+      if (typeof window.GDN !== 'undefined' && typeof window.GDN.installApk === 'function') N.installApk(d.apk); else N.openUrl(d.apk);
+    };
   } else {
     el.innerHTML = `有新版 V${esc(d.version)}，可以直接更新（不用重裝）。<div class="row"><button id="uWeb" class="primary">立刻更新</button></div>`;
     $('#uWeb').onclick = async () => {

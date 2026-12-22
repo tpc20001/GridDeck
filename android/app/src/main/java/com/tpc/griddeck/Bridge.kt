@@ -220,6 +220,25 @@ class Bridge(private val svc: GridService) {
         }
     }
 
+    /** 下載新版 APK 並打開安裝畫面；第一次要先允許「安裝未知應用程式」 */
+    @JavascriptInterface
+    fun installApk(url: String) {
+        if (!svc.packageManager.canRequestPackageInstalls()) {
+            emit("apk", JSONObject().put("ok", false).put("msg", "請先允許 GridDeck「安裝未知應用程式」，打開後回來再按一次「下載並安裝」"))
+            ui {
+                ov.setMini(true)
+                svc.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${svc.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            return
+        }
+        Updater.installApk(svc, url,
+            { pct -> emit("apkprog", JSONObject().put("pct", pct)) },
+            { ok, msg ->
+                emit("apk", JSONObject().put("ok", ok).put("msg", msg))
+                if (ok) ui { ov.setMini(true) }
+            })
+    }
+
     @JavascriptInterface fun reloadUi() = ui { ov.reloadControl() }
 
     @JavascriptInterface
