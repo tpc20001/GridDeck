@@ -42,6 +42,13 @@ class Overlay(val svc: GridService) {
     }
     private var popupClose: (() -> Unit)? = null
 
+    fun backKey() = onBack()
+
+    /** 每格的 Firefox 小視窗要不要露出來：設定、對話框、彈出視窗打開時先藏起來（網頁照跑） */
+    fun remoteVisible() = attached && !expanded && popupHost.visibility != View.VISIBLE
+    fun scaleNow() = if (mini) miniScale else 1f
+    fun syncRemotes() { grid.post { cells.values.forEach { it.syncRemote() } } }
+
     /** 返回鍵＝回到上一個畫面：關彈出視窗 → 關設定／對話框 → 取消放大 → 最後問你要縮成迷你還是結束 */
     private fun onBack() {
         when {
@@ -275,7 +282,11 @@ class Overlay(val svc: GridService) {
     fun setProgress(t: String) { miniText.text = t }
 
     /** 跑自動點擊時鎖住格子：手碰到也不會干擾（暫停／介入時解開） */
-    fun lock(on: Boolean) { locked = on; if (!mini) shield.visibility = if (on) View.VISIBLE else View.GONE }
+    fun lock(on: Boolean) {
+        locked = on
+        if (!mini) shield.visibility = if (on) View.VISIBLE else View.GONE
+        cells.values.forEach { it.remote?.lock(on) }
+    }
 
     private fun slotAt(x: Float, y: Float): Int {
         if (focus >= 0) return focus
@@ -291,7 +302,10 @@ class Overlay(val svc: GridService) {
         update()
     }
 
-    private fun update() { if (attached) try { wm.updateViewLayout(root, lp) } catch (_: Exception) { } }
+    private fun update() {
+        if (attached) try { wm.updateViewLayout(root, lp) } catch (_: Exception) { }
+        syncRemotes()
+    }
 
     fun show() {
         if (attached) return
@@ -349,6 +363,7 @@ class Overlay(val svc: GridService) {
             }
             c.layoutParams = p
         }
+        syncRemotes()
         svc.bridge.emit("layout", JSONObject().put("w", (cw / density).toInt()).put("h", (ch / density).toInt()))
     }
 
@@ -370,7 +385,8 @@ class Overlay(val svc: GridService) {
         popupHost.addView(box, FrameLayout.LayoutParams(-1, -1).apply { setMargins(m, m, m, m) })
         popupHost.visibility = View.VISIBLE
         if (mini) setMini(false)
+        syncRemotes()
     }
 
-    fun hidePopup() { popupHost.removeAllViews(); popupHost.visibility = View.GONE; popupClose = null }
+    fun hidePopup() { popupHost.removeAllViews(); popupHost.visibility = View.GONE; popupClose = null; syncRemotes() }
 }

@@ -42,6 +42,20 @@
                 android:value="Floating multi-page web grid with user-configured auto taps" />
         </service>
 
+        <!-- 每一格自己一個程序、自己一套 Firefox 核心（好幾格才能同時跑） -->
+        <service android:name=".CellHost0" android:process=":c0" android:exported="false" />
+        <service android:name=".CellHost1" android:process=":c1" android:exported="false" />
+        <service android:name=".CellHost2" android:process=":c2" android:exported="false" />
+        <service android:name=".CellHost3" android:process=":c3" android:exported="false" />
+        <service android:name=".CellHost4" android:process=":c4" android:exported="false" />
+        <service android:name=".CellHost5" android:process=":c5" android:exported="false" />
+        <service android:name=".CellHost6" android:process=":c6" android:exported="false" />
+        <service android:name=".CellHost7" android:process=":c7" android:exported="false" />
+        <service android:name=".CellHost8" android:process=":c8" android:exported="false" />
+        <service android:name=".CellHost9" android:process=":c9" android:exported="false" />
+        <service android:name=".CellHost10" android:process=":c10" android:exported="false" />
+        <service android:name=".CellHost11" android:process=":c11" android:exported="false" />
+
         <!-- 在 App 裡下載新版 APK 之後，交給系統安裝畫面用 -->
         <provider
             android:name="androidx.core.content.FileProvider"

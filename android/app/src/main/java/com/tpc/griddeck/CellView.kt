@@ -36,10 +36,10 @@ import org.json.JSONObject
 @SuppressLint("SetJavaScriptEnabled", "ViewConstructor", "ClickableViewAccessibility")
 class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     var web: WebView? = null; private set
-    var gk: GeckoPage? = null; private set
+    /** Firefox 核心：跑在這一格自己的程序裡（每格一個獨立的 Firefox） */
+    var remote: RemoteCell? = null; private set
     /** 這格有沒有開著網頁（不管用哪個核心） */
-    val live get() = web != null || gk != null
-    private val pageView: View? get() = web ?: gk?.view
+    val live get() = web != null || remote?.alive == true
     var profile = ""; private set
     var url = ""; private set
     var ready = false; private set
@@ -100,12 +100,13 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         label = t
         labelView.text = t
         labelView.visibility = if (t.isBlank()) View.GONE else View.VISIBLE
+        remote?.label(t)
         if (web == null) placeholder.text = if (t.isBlank()) "待命" else "$t\n待命"
     }
 
-    fun setCount(n: Int) { taps = n.coerceIn(0, 99999); countText.text = String.format("%05d", taps) }
+    fun setCount(n: Int) { taps = n.coerceIn(0, 99999); countText.text = String.format("%05d", taps); remote?.count(taps) }
 
-    fun addTap() { taps = if (taps >= 99999) 0 else taps + 1; countText.text = String.format("%05d", taps) }
+    fun addTap() { taps = if (taps >= 99999) 0 else taps + 1; countText.text = String.format("%05d", taps); remote?.count(taps) }
 
     /** 0＝沒開、1＝載入中（黃）、2＝正常（綠）、3＝失敗（紅） */
     private fun setStatus(s: Int) {
@@ -115,23 +116,29 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     // ---------------------------------------------------------------- 開／關
     fun open(prof: String, u: String, desk: Boolean) {
         val eng = engine()
-        val same = live && prof == profile && desk == desktop && (eng == "gecko") == (gk != null)
+        val same = live && prof == profile && desk == desktop && (eng == "gecko") == (remote != null)
         if (same) { if (u != url) navigate(u); return }
         close()
-        profile = prof; desktop = desk
-        val v: View
+        profile = prof; desktop = desk; url = u
+        ready = false; setStatus(1)
         if (eng == "gecko") {
-            val g = GeckoPage(this, ov.svc, prof, desk)
-            gk = g; v = g.view
-        } else {
-            val w = makeWeb(prof)
-            web = w; v = w
+            // 每格一個獨立的 Firefox（自己的程序、自己的帳號資料夾）
+            val r = RemoteCell(this, ov.svc)
+            remote = r
+            r.open(prof, u, desk, label, taps)
+            placeholder.visibility = View.VISIBLE
+            placeholder.text = if (label.isBlank()) "載入中…" else "$label\n載入中…"
+            post { syncRemote() }
+            Lg.w("[$slot] 開啟（帳號 $prof，Firefox 核心，自己的程序）")
+            return
         }
+        val v = makeWeb(prof)
+        web = v
         holder.addView(v, LayoutParams(-1, -1))
         v.alpha = 0f
         v.animate().alpha(1f).setDuration(350).start()
         placeholder.visibility = View.GONE
-        Lg.w("[$slot] 開啟（帳號 $prof，${if (eng == "gecko") "Firefox 核心" else "Android 內建核心"}）")
+        Lg.w("[$slot] 開啟（帳號 $prof，Android 內建核心）")
         navigate(u)
     }
 
@@ -139,19 +146,20 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         url = u
         if (!live || u.isBlank()) return
         ready = false; setStatus(1)
-        gk?.load(u) ?: web?.loadUrl(u)
+        val r = remote
+        if (r != null) r.nav(u) else web?.loadUrl(u)
     }
 
-    fun reload() { gk?.reload() ?: web?.reload() }
+    fun reload() { val r = remote; if (r != null) r.reload() else web?.reload() }
 
     fun close() {
         removeCallbacks(retry)
         if (!live) return
-        val w = web; val g = gk
-        web = null; gk = null; ready = false
+        val w = web; val r = remote
+        web = null; remote = null; ready = false
         holder.removeAllViews()
         if (w != null) try { w.stopLoading(); w.loadUrl("about:blank"); w.destroy() } catch (_: Exception) { }
-        g?.close()
+        r?.close()
         placeholder.visibility = View.VISIBLE
         placeholder.text = if (label.isBlank()) "待命" else "$label\n待命"
         setStatus(0)
@@ -164,19 +172,36 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     }
 
     fun eval(js: String, cb: (String) -> Unit) {
-        val g = gk
-        if (g != null) {
-            // Firefox 核心不能直接跑 JS：回報標題、網址、瀏覽器資訊
-            g.session.userAgent.accept({ ua -> post { cb("標題：${g.title}\n網址：${Lg.safeUrl(url)}\n瀏覽器資訊：$ua\n核心：Firefox（GeckoView）") } },
-                { post { cb("標題：${g.title}\n核心：Firefox（GeckoView）") } })
-            return
-        }
+        val r = remote
+        if (r != null) { r.eval(cb); return }   // Firefox 核心不能直接跑 JS：回報標題、瀏覽器資訊
         web?.evaluateJavascript(js) { cb(it ?: "") } ?: cb("（這格沒開）")
     }
 
     // ---------------------------------------------------------------- Firefox 核心的事件
     fun onActivity() { lastActivity = SystemClock.uptimeMillis() }
     fun onPageStart() { ready = false; setStatus(1); onActivity() }
+    fun menu() { ov.svc.bridge.emit("cellmenu", JSONObject().put("slot", slot)) }
+    fun backKey() { ov.backKey() }
+    fun markerMoved(i: Int, dx: Double, dy: Double) {
+        ov.svc.bridge.emit("marker", JSONObject().put("slot", slot).put("i", i).put("dx", dx).put("dy", dy))
+    }
+    /** 格子程序意外結束：1.5 秒後用同一個帳號重開 */
+    fun onRemoteGone() {
+        val p = profile; val u = url
+        val r = remote ?: return
+        remote = null; ready = false
+        try { r.close() } catch (_: Exception) { }
+        postDelayed({ if (remote == null && web == null) { open(p, u, desktop); ov.svc.bridge.emit("crash", JSONObject().put("slot", slot)) } }, 1500)
+    }
+
+    /** 把這一格的位置、大小告訴格子程序（它的小懸浮視窗要剛好蓋在這一格上） */
+    fun syncRemote() {
+        val r = remote ?: return
+        val loc = IntArray(2)
+        getLocationOnScreen(loc)
+        val vis = ov.remoteVisible() && visibility == View.VISIBLE && isShown && width > 0
+        r.layout(loc[0], loc[1], width, height, ov.scaleNow(), vis, !ov.mini, vis && !ov.mini)
+    }
     fun onPageStop(ok: Boolean) {
         onActivity()
         if (!ok) return   // 失敗會另外走 onPageError
@@ -194,20 +219,6 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         val p = profile; val u = url
         post { close(); open(p, u, desktop); ov.svc.bridge.emit("crash", JSONObject().put("slot", slot)) }
     }
-    private var popup: GeckoPage? = null
-    fun showGeckoPopup(p: GeckoPage) {
-        closePopup()
-        popup = p
-        p.attachPopupView()
-        ov.showPopup(p.view) { val x = popup; popup = null; x?.close() }
-        Lg.w("[$slot] 開彈出視窗（Firefox 核心）")
-    }
-    fun closePopup() {
-        val x = popup ?: return
-        popup = null
-        post { ov.hidePopup(); x.close() }
-    }
-
     private fun makeWeb(prof: String): WebView {
         val w = WebView(ov.svc)
         applyProfile(w, prof)
@@ -292,7 +303,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     // ---------------------------------------------------------------- 觸控（真實觸控事件，送進這格網頁，不動到你的手）
     /** 位置：離格子右下角 dx、dy（dp）。回傳實際送出的像素座標 */
     fun point(dx: Double, dy: Double, jitter: Double): Pair<Float, Float>? {
-        val w = pageView ?: return null
+        val w: View = web ?: this
         if (w.width <= 0) return null
         var x = w.width - ov.dp(dx).toFloat()
         var y = w.height - ov.dp(dy).toFloat()
@@ -304,7 +315,9 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     }
 
     fun touch(action: Int, x: Float, y: Float, downTime: Long): Boolean {
-        val w = pageView ?: return false
+        val r = remote
+        if (r != null) { r.touch(action, x, y, downTime); lastActivity = SystemClock.uptimeMillis(); return true }
+        val w = web ?: return false
         val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
         val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f })
         val ev = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
@@ -317,6 +330,11 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     // ---------------------------------------------------------------- 位置圓點（設定時顯示，可拖曳）
     fun showMarkers(points: List<Pair<Double, Double>>, names: List<String>) {
         markerLayer.removeAllViews()
+        remote?.let { r ->
+            val arr = org.json.JSONArray()
+            points.forEachIndexed { i, p -> arr.put(JSONObject().put("dx", p.first).put("dy", p.second).put("name", names.getOrElse(i) { "${i + 1}" })) }
+            r.markers(arr.toString()); return
+        }
         for ((i, p) in points.withIndex()) {
             val size = ov.dp(34)
             val dot = TextView(context).apply {
@@ -354,7 +372,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         }
     }
 
-    fun hideMarkers() { markerLayer.removeAllViews() }
+    fun hideMarkers() { markerLayer.removeAllViews(); remote?.hideMarkers() }
 
     companion object {
         /** 電腦版網頁（跟 Chrome 的「要求電腦版網站」一樣），網頁才不會一直叫你下載 App */
@@ -376,7 +394,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
             else CookieManager.getInstance()
 
         fun deleteProfile(p: String): Boolean {
-            GeckoPage.clearData(App.ctx, p)
+            try { java.io.File(App.ctx.filesDir, "gecko/" + profileName(p)).deleteRecursively() } catch (_: Exception) { }
             return try { multiProfile() && ProfileStore.getInstance().deleteProfile(profileName(p)) } catch (e: Exception) { Lg.w("刪除帳號資料失敗：${e.message}"); false }
         }
 

@@ -10,17 +10,35 @@ import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebRequestError
 
 /**
- * Firefox 核心（GeckoView）的一格網頁。
+ * Firefox 核心（GeckoView）的一個網頁。現在只在「格子程序」（CellHostService，每格自己一個程序）裡用：
+ * Firefox 核心一個程序只能好好跑一個畫面，所以每一格都是一個獨立的 Firefox。
  * Google 不讓 App 內建的 Android WebView 登入；Firefox 是完整的瀏覽器，Google 允許用它登入。
- * 每個帳號一個 contextId（跟 Firefox 的「容器」一樣），登入資料互相分開，關掉再開也會記住。
  */
-class GeckoPage(private val cell: CellView, ctx: Context, val profile: String, desktop: Boolean, isPopup: Boolean = false) {
+class GeckoPage(
+    private val host: Host,
+    ctx: Context,
+    private val runtime: GeckoRuntime,
+    val profile: String,
+    private val desktop: Boolean,
+    private val isPopup: Boolean = false,
+) {
+    interface Host {
+        fun onPageStart()
+        fun onPageStop(ok: Boolean)
+        fun onPageError(what: String, url: String?)
+        fun onActivity()
+        fun onEngineCrash(why: String)
+        fun showPopup(p: GeckoPage)
+        fun closePopup()
+        fun log(msg: String)
+    }
+
     val session: GeckoSession
     val view: GeckoView = GeckoView(ctx)
     var title = ""; private set
 
     private val settings: GeckoSessionSettings = GeckoSessionSettings.Builder()
-        .contextId(CellView.profileName(profile))
+        .contextId("gd_" + profile.replace(Regex("[^A-Za-z0-9_-]"), "_"))
         .usePrivateMode(false)
         .useTrackingProtection(false)
         .userAgentMode(if (desktop) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
@@ -30,15 +48,16 @@ class GeckoPage(private val cell: CellView, ctx: Context, val profile: String, d
     init {
         session = GeckoSession(settings)
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
-            override fun onPageStart(s: GeckoSession, url: String) { if (!isPopup) cell.onPageStart() }
-            override fun onPageStop(s: GeckoSession, success: Boolean) { if (!isPopup) cell.onPageStop(success) }
-            override fun onProgressChange(s: GeckoSession, progress: Int) { if (!isPopup) cell.onActivity() }
+            override fun onPageStart(s: GeckoSession, url: String) { if (!isPopup) host.onPageStart() }
+            override fun onPageStop(s: GeckoSession, success: Boolean) { if (!isPopup) host.onPageStop(success) }
+            override fun onProgressChange(s: GeckoSession, progress: Int) { if (!isPopup) host.onActivity() }
         }
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(s: GeckoSession, t: String?) { title = t ?: "" }
-            override fun onCrash(s: GeckoSession) { if (isPopup) cell.closePopup() else cell.onEngineCrash("當掉") }
-            override fun onKill(s: GeckoSession) { if (isPopup) cell.closePopup() else cell.onEngineCrash("被系統收回") }
-            override fun onCloseRequest(s: GeckoSession) { if (isPopup) cell.closePopup() }
+            override fun onCrash(s: GeckoSession) { if (isPopup) host.closePopup() else host.onEngineCrash("當掉") }
+            override fun onKill(s: GeckoSession) { if (isPopup) host.closePopup() else host.onEngineCrash("被系統收回") }
+            override fun onCloseRequest(s: GeckoSession) { if (isPopup) host.closePopup() }
+            override fun onFirstContentfulPaint(s: GeckoSession) { if (!isPopup) host.log("畫面出來了") }
         }
         session.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLoadRequest(s: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
@@ -48,26 +67,25 @@ class GeckoPage(private val cell: CellView, ctx: Context, val profile: String, d
                 return GeckoResult.fromValue(if (ok) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
             }
             override fun onNewSession(s: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
-                // 彈出視窗（例如 Google 登入）：用同一個帳號開，顯示在上面
-                val pop = GeckoPage(cell, view.context, profile, desktop, isPopup = true)
-                cell.showGeckoPopup(pop)
+                // 彈出視窗（例如 Google 登入）：用同一個帳號開，蓋在這一格上面。Gecko 會自己打開它
+                val pop = GeckoPage(host, view.context, runtime, profile, desktop, isPopup = true)
+                host.showPopup(pop)
                 return GeckoResult.fromValue(pop.session)
             }
             override fun onLoadError(s: GeckoSession, uri: String?, error: WebRequestError): GeckoResult<String>? {
-                if (!isPopup) cell.onPageError("Gecko ${error.category}/${error.code}", uri)
+                if (!isPopup) host.onPageError("Gecko ${error.category}/${error.code}", uri)
                 return null
             }
         }
-        view.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)   // 迷你浮窗要能縮放、淡入，所以用 TextureView
+        view.setViewBackend(GeckoView.BACKEND_TEXTURE_VIEW)   // 迷你浮窗要能縮放，所以用 TextureView
         if (!isPopup) {
-            runtime(ctx)
-            session.open(runtime(ctx))
+            session.open(runtime)
             view.setSession(session)
         }
     }
 
-    /** 彈出視窗：GeckoView 會自己把 session 打開，這裡只把畫面接上 */
-    fun attachPopupView() { view.setSession(session) }
+    /** 彈出視窗：等 Gecko 把 session 打開之後再接上畫面 */
+    fun attachPopupView() { if (session.isOpen) view.setSession(session) else view.post { attachPopupView() } }
 
     fun load(url: String) { session.loadUri(url) }
     fun reload() { session.reload() }
@@ -75,14 +93,5 @@ class GeckoPage(private val cell: CellView, ctx: Context, val profile: String, d
     fun close() {
         try { view.releaseSession() } catch (_: Exception) { }
         try { session.close() } catch (_: Exception) { }
-    }
-
-    companion object {
-        /** 整個 App 只能有一個 Firefox 核心 */
-        fun runtime(ctx: Context): GeckoRuntime = GeckoRuntime.getDefault(ctx.applicationContext)
-
-        fun clearData(ctx: Context, profile: String) {
-            try { runtime(ctx).storageController.clearDataForSessionContext(CellView.profileName(profile)) } catch (e: Exception) { Lg.w("清除帳號資料失敗：${e.message}") }
-        }
     }
 }
