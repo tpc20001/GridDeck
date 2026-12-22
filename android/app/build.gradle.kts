@@ -55,5 +55,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
+    implementation("org.mozilla.geckoview:geckoview:140.0.20250707120347")
 }
