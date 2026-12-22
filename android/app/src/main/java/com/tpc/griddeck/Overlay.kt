@@ -66,6 +66,18 @@ class Overlay(val svc: GridService) {
     private val miniBarDp = 52
     private var attached = false
     private var locked = false
+    // 全螢幕時要避開：上面的狀態列（時間、電量）、下面的按鍵列（返回、主頁）
+    private var insetTop = sysDimen("status_bar_height")
+    private var insetBottom = sysDimen("navigation_bar_height")
+
+    private fun sysDimen(name: String): Int {
+        val id = svc.resources.getIdentifier(name, "dimen", "android")
+        return if (id > 0) svc.resources.getDimensionPixelSize(id) else 0
+    }
+
+    private fun applyPadding() {
+        if (mini) root.setPadding(0, 0, 0, 0) else root.setPadding(0, insetTop, 0, insetBottom)
+    }
     private var cellW = 0; private var cellH = 0
 
     private val lp = WindowManager.LayoutParams(
@@ -107,6 +119,18 @@ class Overlay(val svc: GridService) {
         popupHost.visibility = View.GONE
         popupHost.setBackgroundColor(Color.parseColor("#CC000000"))
         root.addView(popupHost, FrameLayout.LayoutParams(-1, -1))
+
+        root.setOnApplyWindowInsetsListener { _, ins ->
+            val t: Int; val b: Int
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                val i = ins.getInsets(android.view.WindowInsets.Type.systemBars()); t = i.top; b = i.bottom
+            } else {
+                @Suppress("DEPRECATION") run { t = ins.systemWindowInsetTop; b = ins.systemWindowInsetBottom }
+            }
+            if (t > 0 || b > 0) { insetTop = t; insetBottom = b; applyPadding() }
+            ins
+        }
+        applyPadding()
 
         grid.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (!mini && (r - l != or - ol || b - t != ob - ot)) grid.post { layoutCells() }
@@ -228,6 +252,7 @@ class Overlay(val svc: GridService) {
             lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             root.clipToOutline = false
         }
+        applyPadding()
         grid.layoutParams = glp
         (shield.layoutParams as FrameLayout.LayoutParams).let { it.topMargin = if (mini) dp(miniBarDp) else dp(barDp); shield.layoutParams = it }
         val clp = control.layoutParams as FrameLayout.LayoutParams

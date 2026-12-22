@@ -50,6 +50,8 @@ const DEF = {
   jitter: 0,           // 隨機偏移（dp）
   hourCap: 0,          // 每個帳號每小時上限（0＝不限）
   keepScreen: true,
+  topPad: null,        // 主控列再往下移多少 dp（null＝自動：新版 App 自己會避開狀態列和下面的按鍵列）
+  autoUpdate: true,    // 有新版就自動更新介面（沒在跑的時候）
   lockGrid: true,      // 跑的時候鎖住格子（手碰到不會干擾）
   autoResume: true,    // 打開 App 時，上次在跑就自動接著跑
   autoStart: false,    // 開機自動啟動
@@ -575,6 +577,7 @@ const AFTER = {
   est: () => { const el = $('#est'); if (el) el.innerHTML = estHtml(); },
   autoStart: () => N.autoStart(!!S.autoStart),
   desktop: () => toast('之後開的格子會用' + (S.desktop ? '電腦版' : '手機版') + '網頁'),
+  topPad: () => applyTopPad(),
   engine: () => { N.engine(S.engine); toast('之後開的格子會用' + (S.engine === 'webview' ? 'Android 內建' : 'Firefox') + '核心'); },
 };
 const num = (path, label, step = 'any', after = 'est') =>
@@ -682,6 +685,8 @@ const VIEWS = {
       </div>
       <div class="hint">省電：省記憶體模式＋跑完讓螢幕可以關。平衡：省記憶體模式＋跑的時候螢幕不關。效能：全部格子都開著（切換最快，最吃記憶體）。</div>
       ${sw('keepScreen', '跑的時候螢幕不關', '螢幕關掉時，有些遊戲會停住不動，建議打開')}
+      <div class="grid2">${num('topPad', '主控列再往下移（dp，空白＝自動）', 1, 'topPad')}</div>
+      <div class="hint">按上面的按鈕常常按到平板的狀態列（時間、電量）時，把這個數字加大。</div>
       ${sw('lockGrid', '跑的時候鎖住格子', '手碰到格子不會干擾自動點擊；點格子會出現那一格的選單。按「⏸ 暫停」就解開，可以自己操作。')}
       <h3>排程</h3>
       ${sw('schedule.on', '照時間自動開始／停止', '')}
@@ -692,6 +697,7 @@ const VIEWS = {
       <h3>設定一次就好</h3>
       ${sw('autoResume', '上次在跑，打開就自動接著跑', '平板重開、App 被關掉再打開，都會自動接著跑')}
       ${sw('autoStart', '開機自動啟動 GridDeck', '', 'autoStart')}
+      ${sw('autoUpdate', '自動更新介面', '有新版、而且沒在跑自動點擊時，自動下載更新（不用重裝，登入不會掉）')}
       <h3>權限</h3>
       <div class="card">
         <div class="toggle"><div class="t">顯示在其他應用程式上層 ${p.overlay ? '<span class="ok">✔</span>' : '<span class="bad">✘</span>'}</div><button data-open="overlay">設定</button></div>
@@ -882,7 +888,15 @@ const _on = window.onNative;
 window.onNative = function (type, d) { if (type === 'layout') cellDp = { w: d.w, h: d.h }; return _on(type, d); };
 
 function onUpdateInfo(d) {
-  const el = $('#uOut'); if (!el) { if (d.ok && d.newer) toast(`有新版 V${d.version}，到「☁ 更新與備份」更新`); return; }
+  const el = $('#uOut');
+  if (!el) {
+    if (d.ok && d.newer) {
+      // 設定一次就好：沒在跑、而且不用換 App 的更新，就自動更新介面
+      if (!d.needApk && S.autoUpdate && !running && d.web) { toast(`自動更新到 V${d.version}…`); saveNow(); N.applyUpdate(d.web); }
+      else toast(`有新版 V${d.version}，到「⚙ 設定 → ☁ 更新與備份」更新`);
+    }
+    return;
+  }
   if (!d.ok) { el.textContent = d.msg; return; }
   if (!d.newer) { el.innerHTML = `已經是最新版（V${esc(d.current)}）`; return; }
   if (d.needApk) {
@@ -908,9 +922,17 @@ async function doImport(text) {
   if (panelOpen) render(lastTab);
 }
 
+/** 主控列往下移，避開平板的狀態列（時間、電量那一條），才按得到按鈕 */
+function applyTopPad() {
+  const auto = (+INFO.shell || 0) >= 5 ? 0 : 32;   // 舊版 App（外殼 4 以前）會被狀態列壓到，先往下移 32
+  const pad = Math.max(0, Math.min(80, S.topPad == null || S.topPad === '' ? auto : +S.topPad || 0));
+  document.documentElement.style.setProperty('--top', pad + 'px');
+  N.bar(52 + pad);
+}
+
 // ============================================================ 啟動
 function boot() {
-  N.bar(52);
+  applyTopPad();
   N.engine(S.engine || 'gecko');
   applyLayout();
   refreshBar();
@@ -921,6 +943,7 @@ function boot() {
   setInterval(() => { if (running) updateProgress(true); }, 5000);
   N.autoStart(!!S.autoStart);
   setTimeout(() => N.checkUpdate(), 15000);
+  setInterval(() => { if (!running) N.checkUpdate(); }, 6 * 3600 * 1000);
   log(`介面啟動 V${INFO.web}`);
   if (S.autoResume && S.wasRunning) {
     toast('上次還在跑，10 秒後自動接著跑（按 ■ 取消）');
