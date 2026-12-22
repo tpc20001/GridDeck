@@ -24,7 +24,7 @@ import kotlin.math.min
 class Engine(private val svc: GridService) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val jobs = HashMap<Int, Job>()
-    @Volatile var paused = false
+    @Volatile var paused = false; private set
     var minGapMs = 0L
     private var lastTap = 0L
     private var pausedAt = 0L
@@ -33,7 +33,7 @@ class Engine(private val svc: GridService) {
     fun running(slot: Int) = jobs[slot]?.isActive == true
     fun anyRunning() = jobs.values.any { it.isActive }
 
-    fun setPaused(on: Boolean) {
+    fun pauseAll(on: Boolean) {
         if (on == paused) return
         paused = on
         if (on) pausedAt = SystemClock.uptimeMillis() else pausedTotal += SystemClock.uptimeMillis() - pausedAt
@@ -105,7 +105,7 @@ class Engine(private val svc: GridService) {
         val all = jobs.values.toList()
         jobs.clear()
         all.forEach { it.cancel() }
-        if (paused) setPaused(false)
+        if (paused) pauseAll(false)
     }
 
     fun shutdown() { stopAll(); scope.cancel() }

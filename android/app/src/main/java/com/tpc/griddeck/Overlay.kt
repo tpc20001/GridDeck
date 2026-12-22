@@ -241,7 +241,7 @@ class Overlay(val svc: GridService) {
         layoutCells()
     }
 
-    fun setFocus(i: Int) { focus = i; layoutCells() }
+    fun focusCell(i: Int) { focus = i; layoutCells() }
 
     fun layoutCells() {
         val w = if (mini) fullW else grid.width

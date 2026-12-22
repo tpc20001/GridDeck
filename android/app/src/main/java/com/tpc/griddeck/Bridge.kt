@@ -74,7 +74,7 @@ class Bridge(private val svc: GridService) {
 
     // ---------------------------------------------------------------- 版面
     @JavascriptInterface fun layout(cols: Int, rows: Int, gap: Int) = ui { ov.setLayout(cols, rows, gap) }
-    @JavascriptInterface fun focus(slot: Int) = ui { ov.setFocus(slot) }
+    @JavascriptInterface fun focus(slot: Int) = ui { ov.focusCell(slot) }
     @JavascriptInterface fun mini(on: Boolean) = ui { ov.setMini(on) }
     @JavascriptInterface fun expand(on: Boolean) = ui { ov.expand(on) }
     @JavascriptInterface fun bar(dp: Int) = ui { ov.setBar(dp) }
@@ -114,7 +114,7 @@ class Bridge(private val svc: GridService) {
     @JavascriptInterface fun run(spec: String) = ui { svc.engine.run(JSONObject(spec)) }
     @JavascriptInterface fun stop(slot: Int) = ui { svc.engine.stop(slot) }
     @JavascriptInterface fun stopAll() = ui { svc.engine.stopAll() }
-    @JavascriptInterface fun pause(on: Boolean) = ui { svc.engine.setPaused(on) }
+    @JavascriptInterface fun pause(on: Boolean) = ui { svc.engine.pauseAll(on) }
     @JavascriptInterface fun minGap(sec: Double) = ui { svc.engine.minGapMs = (sec * 1000).toLong().coerceAtLeast(0) }
 
     /** 單點一下（測試工具用） */
