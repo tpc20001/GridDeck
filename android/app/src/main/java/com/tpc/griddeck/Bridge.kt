@@ -174,7 +174,7 @@ class Bridge(private val svc: GridService) {
             if (Build.VERSION.SDK_INT >= 29) {
                 val cv = ContentValues().apply {
                     put(MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(MediaStore.Downloads.MIME_TYPE, "application/json")
+                    put(MediaStore.Downloads.MIME_TYPE, if (name.endsWith(".txt")) "text/plain" else "application/json")
                 }
                 val uri = svc.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv) ?: return ""
                 svc.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }

@@ -37,13 +37,15 @@ class App : Application() {
             val am = getSystemService(android.app.ActivityManager::class.java)
             val since = prefs().getLong("lastExitSeen", 0L)
             var newest = since
-            val names = mapOf(1 to "自己結束", 2 to "被強制停止", 3 to "記憶體不夠，被系統收掉", 4 to "Java 當掉", 5 to "原生程式當掉",
-                6 to "沒回應（ANR）", 10 to "使用者關掉", 11 to "使用者停止", 12 to "系統資源不夠", 13 to "依賴的程式結束", 14 to "其他系統原因")
+            // 代號照 Android 的 ApplicationExitInfo
+            val names = mapOf(0 to "不明", 1 to "自己結束", 2 to "被系統訊號結束", 3 to "記憶體不夠，被系統收掉", 4 to "Java 當掉", 5 to "原生程式當掉",
+                6 to "沒回應（ANR）", 7 to "啟動失敗", 8 to "權限改變", 9 to "用太多資源", 10 to "使用者要求結束", 11 to "使用者停止",
+                12 to "依賴的程式結束", 13 to "其他原因", 14 to "被凍結後結束", 15 to "套件狀態改變", 16 to "更新 App")
             for (e in am.getHistoricalProcessExitReasons(packageName, 0, 12)) {
                 if (e.timestamp <= since) continue
                 if (e.timestamp > newest) newest = e.timestamp
                 val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(e.timestamp))
-                Lg.w("【上次結束】$t ${e.processName.removePrefix(packageName)}：${names[e.reason] ?: "原因 ${e.reason}"}，用了 ${e.rss / 1024} MB，${(e.description ?: "").take(120)}")
+                Lg.w("【上次結束】$t ${e.processName.removePrefix(packageName)}：${names[e.reason] ?: "沒列到的原因"}（代號 ${e.reason}，訊號 ${e.status}），用了 ${e.rss / 1024} MB，${(e.description ?: "").take(120)}")
             }
             prefs().edit().putLong("lastExitSeen", newest).apply()
         } catch (_: Exception) { }
