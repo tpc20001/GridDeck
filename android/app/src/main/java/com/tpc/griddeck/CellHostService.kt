@@ -67,6 +67,7 @@ open class CellHostService : Service() {
     private val lp = WindowManager.LayoutParams(
         1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or   // 只收自己這一格的觸控，不然上面的按鈕會按不到
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
         PixelFormat.TRANSLUCENT
@@ -116,10 +117,20 @@ open class CellHostService : Service() {
         if (runtime == null) {
             // 這個程序自己的 Firefox，資料夾跟著帳號走（登入資料互相分開，關掉再開也記得）
             val dir = File(filesDir, "gecko/" + CellView.profileName(profile)).apply { mkdirs() }
-            runtime = GeckoRuntime.create(applicationContext, GeckoRuntimeSettings.Builder()
-                .arguments(arrayOf("-profile", dir.absolutePath))
-                .consoleOutput(false)
-                .build())
+            try {
+                runtime = GeckoRuntime.create(applicationContext, GeckoRuntimeSettings.Builder()
+                    .arguments(arrayOf("-profile", dir.absolutePath))
+                    .consoleOutput(false)
+                    .build())
+            } catch (e: Throwable) {
+                log("Firefox 核心開不起來：${e.javaClass.simpleName} ${e.message}")
+                send(R_GONE); return
+            }
+            // 檢查帳號資料夾有沒有真的被用（有檔案出現＝各格分開成功）
+            main.postDelayed({
+                val n = dir.listFiles()?.size ?: 0
+                log("帳號資料夾 ${dir.name}：${if (n > 0) "有 $n 個檔案（分開成功）" else "是空的（可能沒被使用）"}")
+            }, 15000)
             runtimeProfile = profile
             runtime?.setDelegate { log("Firefox 核心關掉了"); send(R_GONE) }
             log("Firefox 核心啟動（帳號 $profile）")
