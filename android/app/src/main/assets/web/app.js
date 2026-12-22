@@ -148,6 +148,8 @@ window.onNative = function (type, d) {
     case 'mini': break;
     case 'back': if ($('#modal').classList.contains('show')) { $('#mBtns button') && $('#mBtns button').click(); } else closePanel(); break;
     case 'cellmenu': cellMenu(d.slot); break;
+    case 'unfocus': focused = -1; $('#bUnfocus').style.display = 'none'; break;
+    case 'exitAsk': exitAsk(); break;
   }
 };
 const evalCb = {};
@@ -169,6 +171,17 @@ async function cellMenu(slot) {
   if (r === 'close') { if (running && cur && slotOf(cur.a) === slot) { toast('這格正在點，先停止'); return; } closeSlot(slot); }
 }
 const cellMuted = {};
+
+/** 一直按返回到最後：問要縮成迷你浮窗，還是結束 GridDeck */
+let exitAsking = false;
+async function exitAsk() {
+  if (exitAsking) return;
+  exitAsking = true;
+  const r = await ask(running ? '要離開嗎？（自動點擊正在跑）' : '要離開嗎？', [['取消', ''], ['➖ 縮成迷你浮窗（照樣在跑）', 'mini', 'primary'], ['結束 GridDeck', 'exit', 'danger']]);
+  exitAsking = false;
+  if (r === 'mini') N.mini(true);
+  if (r === 'exit') { if (running) await stop(); saveNow(); N.exit(); }
+}
 
 function onCmd(c) {
   if (c === 'start') { if (!running) start(); }
@@ -775,7 +788,10 @@ const BIND = {
         const act = b.dataset.act;
         if (act === 'login') {
           if (running) { toast('先停止自動點擊再登入'); return; }
-          showBatch(batchOf(a), false); const slot = openAcc(a);
+          showBatch(batchOf(a), false);
+          const slot = slotOf(a);
+          if (!urlOf(a)) { closeSlot(slot); N.open(slot, a.profile, 'https://accounts.google.com/', !!S.desktop); live[slot] = a.id; }
+          else openAcc(a);
           closePanel(); focused = slot; N.focus(slot); $('#bUnfocus').style.display = '';
           toast(`${a.label}：在這格登入，好了按「⤡ 回到全部格子」`);
           return;

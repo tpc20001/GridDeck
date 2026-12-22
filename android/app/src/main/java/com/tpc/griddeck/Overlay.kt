@@ -42,11 +42,21 @@ class Overlay(val svc: GridService) {
     }
     private var popupClose: (() -> Unit)? = null
 
+    /** 返回鍵＝回到上一個畫面：關彈出視窗 → 關設定／對話框 → 取消放大 → 最後問你要縮成迷你還是結束 */
     private fun onBack() {
         when {
             popupHost.visibility == View.VISIBLE -> { popupClose?.invoke(); hidePopup() }
             expanded -> svc.bridge.emit("back", JSONObject())
-            !mini -> setMini(true)
+            focus >= 0 -> { focusCell(-1); svc.bridge.emit("unfocus", JSONObject()) }
+            !mini -> svc.bridge.emit("exitAsk", JSONObject())
+        }
+    }
+
+    /** 按主畫面鍵（或最近使用的 App）：自動縮成迷你浮窗，照樣在跑 */
+    private val homeKey = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+            val r = i.getStringExtra("reason") ?: return
+            if ((r == "homekey" || r == "recentapps") && !mini) { Lg.w("按了主畫面鍵，縮成迷你"); setMini(true) }
         }
     }
     val grid = FrameLayout(svc)
@@ -287,9 +297,16 @@ class Overlay(val svc: GridService) {
         if (attached) return
         wm.addView(root, lp)
         attached = true
+        try {
+            @Suppress("DEPRECATION")
+            androidx.core.content.ContextCompat.registerReceiver(svc, homeKey,
+                android.content.IntentFilter(android.content.Intent.ACTION_CLOSE_SYSTEM_DIALOGS),
+                androidx.core.content.ContextCompat.RECEIVER_EXPORTED)
+        } catch (e: Exception) { Lg.w("主畫面鍵偵測失敗：${e.message}") }
     }
 
     fun destroy() {
+        try { svc.unregisterReceiver(homeKey) } catch (_: Exception) { }
         cells.values.forEach { it.close() }
         try { control.destroy() } catch (_: Exception) { }
         if (attached) try { wm.removeView(root) } catch (_: Exception) { }
