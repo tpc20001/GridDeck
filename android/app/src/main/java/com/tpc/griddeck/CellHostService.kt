@@ -49,6 +49,7 @@ open class CellHostService : Service() {
     private var url = ""
     private var desktop = true
     private var tag = "?"
+    private var painted = false
 
     // 畫面
     private var root: FrameLayout? = null
@@ -142,6 +143,7 @@ open class CellHostService : Service() {
         }
         buildWindow()
         page?.close(); holder.removeAllViews()
+        painted = false
         val p = GeckoPage(pageHost, this, runtime!!, profile, desk)
         page = p
         holder.addView(p.view, FrameLayout.LayoutParams(-1, -1))
@@ -183,7 +185,10 @@ open class CellHostService : Service() {
             popup = null
             main.post { popupBox.removeAllViews(); popupBox.visibility = View.GONE; x.close() }
         }
-        override fun log(msg: String) = this@CellHostService.log(msg)
+        override fun log(msg: String) {
+            if (msg == "畫面出來了") { if (painted) return; painted = true }   // 同一頁只記一次，不要洗版
+            this@CellHostService.log(msg)
+        }
     }
 
     // ------------------------------------------------------------------ 小懸浮視窗（擺在那一格上面）

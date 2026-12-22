@@ -769,7 +769,8 @@ const VIEWS = {
       <h3>結果</h3>
       <pre id="tOut">（按上面的按鈕）</pre>
       <h3>記錄檔（今天）</h3>
-      <button id="tLog">重新讀取</button>
+      <div class="row"><button id="tLog">重新讀取</button><button id="tLogSave" class="primary">💾 存成檔案（到「下載」，可以傳給 Claude）</button></div>
+      <div class="hint">「【上次結束】」那幾行是 App 或某一格突然不見的原因。</div>
       <pre id="tLogs"></pre>`;
   },
   update() {
@@ -897,6 +898,11 @@ const BIND = {
     $('#tTitle').onclick = () => ev('document.title + "  ｜ " + location.host');
     const rl = () => { $('#tLogs').textContent = N.logs() || '（今天還沒有記錄）'; };
     $('#tLog').onclick = rl; rl();
+    $('#tLogSave').onclick = () => {
+      const d = new Date(); const name = `GridDeck記錄_${d.getMonth() + 1}${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}${String(d.getMinutes()).padStart(2, '0')}.txt`;
+      const where = N.exportFile(name, N.logs() || '');
+      toast(where ? `已存到 ${where}` : '存檔失敗');
+    };
   },
   update() {
     $('#uCheck').onclick = () => { $('#uOut').textContent = '檢查中…'; N.checkUpdate(); };

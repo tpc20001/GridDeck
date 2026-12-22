@@ -16,6 +16,7 @@ class App : Application() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "GridDeck 執行中", NotificationManager.IMPORTANCE_LOW))
         Lg.cleanup()
+        if (isMainProcess()) logLastExits()
         // 上次被系統關掉（不是自己按結束）：記一筆
         Thread.setDefaultUncaughtExceptionHandler(object : Thread.UncaughtExceptionHandler {
             val prev = Thread.getDefaultUncaughtExceptionHandler()
@@ -24,6 +25,28 @@ class App : Application() {
                 prev?.uncaughtException(t, e)
             }
         })
+    }
+
+    private fun isMainProcess(): Boolean =
+        if (android.os.Build.VERSION.SDK_INT >= 28) getProcessName() == packageName else true
+
+    /** 上次為什麼結束（記憶體不夠被系統收掉、當掉、自己關掉…），寫進記錄檔，方便查「突然跳回桌面」 */
+    private fun logLastExits() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return
+        try {
+            val am = getSystemService(android.app.ActivityManager::class.java)
+            val since = prefs().getLong("lastExitSeen", 0L)
+            var newest = since
+            val names = mapOf(1 to "自己結束", 2 to "被強制停止", 3 to "記憶體不夠，被系統收掉", 4 to "Java 當掉", 5 to "原生程式當掉",
+                6 to "沒回應（ANR）", 10 to "使用者關掉", 11 to "使用者停止", 12 to "系統資源不夠", 13 to "依賴的程式結束", 14 to "其他系統原因")
+            for (e in am.getHistoricalProcessExitReasons(packageName, 0, 12)) {
+                if (e.timestamp <= since) continue
+                if (e.timestamp > newest) newest = e.timestamp
+                val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date(e.timestamp))
+                Lg.w("【上次結束】$t ${e.processName.removePrefix(packageName)}：${names[e.reason] ?: "原因 ${e.reason}"}，用了 ${e.rss / 1024} MB，${(e.description ?: "").take(120)}")
+            }
+            prefs().edit().putLong("lastExitSeen", newest).apply()
+        } catch (_: Exception) { }
     }
 
     companion object {
