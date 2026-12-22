@@ -2,7 +2,7 @@
 # 在模擬器裡真的跑四格：同時開、點擊、關掉重開登入還在、系統有沒有把 App 收掉
 P=com.tpc.griddeck; O=out; mkdir -p $O
 python3 android/emutest/server.py >> $O/server.log 2>/dev/null &
-adb root; sleep 5; adb wait-for-device
+adb root; sleep 5; adb wait-for-device; adb shell settings put global hide_error_dialogs 1; adb shell am force-stop com.google.android.apps.nexuslauncher; adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null; sleep 20
 adb shell wm size 1280x800; adb shell wm density 160
 adb logcat -G 16M; adb logcat -c
 adb install -r -g android/app/build/outputs/apk/release/app-release.apk
@@ -15,7 +15,7 @@ import json,sys
 acc=[{"id":f"{i:03}","label":f"{i:03}","profile":f"acc{i:03}","count":0,"on":True,"url":"","hour":{"h":"","n":0}} for i in range(1,int(sys.argv[5])*int(sys.argv[6])+1)]
 print(json.dumps({"v":2,"layout":{"cols":int(sys.argv[5]),"rows":int(sys.argv[6]),"gap":2},"accounts":acc,"url":"http://10.0.2.2:8000/","urls":[],"desktop":True,"engine":"gecko",
  "steps":[{"name":"t","mode":"repeat","dx":100,"dy":100,"dx2":0,"dy2":0,"count":100,"interval":0.08,"hold":1,"pre":0,"post":0,"enabled":True}],
- "mode":sys.argv[1],"rounds":1,"cycles":int(sys.argv[2]),"switchGap":1,"settle":2,"shuffle":True,"autoRotate":True,"memSave":False,"batch":0,
+ "mode":sys.argv[1],"rounds":1,"cycles":int(sys.argv[2]),"switchGap":1,"settle":2,"shuffle":True,"autoRotate":True,"memSave":False,"autoOpen":True,"openGap":1,"batch":0,
  "autoResume":sys.argv[4]=="1","wasRunning":sys.argv[4]=="1","keepScreen":True,"lockGrid":True,"zooms":json.loads(sys.argv[3])}))
 PY
 adb shell mkdir -p $D; adb push st.json $D/state >/dev/null
@@ -45,6 +45,16 @@ putstate all 1 '{}' 0; start; sleep 60; shot open
 echo "##### 2 設定浮窗、鍵盤"
 tap 794 50 5; stack settings; shot settings; tap 458 290 5; shot ime
 adb shell input keyevent BACK; sleep 2; adb shell input keyevent BACK; sleep 3; shot closed
+echo "##### 3 點到別頁 → 選單 → 上一頁"
+tap 30 412 5; shot page2; tap 26 92 3; shot cellmenu; tap 647 368 6; shot goback
+echo "##### 4 位置：隔 2 公分拖、各自調"
+tap 710 50 3; shot pos0
+ev DOWN 539 321; ev MOVE 580 361; shot leash; ev MOVE 640 420; ev MOVE 500 380; ev MOVE 340 320; sleep 1; shot drag; ev UP 340 320; sleep 2; shot pos1
+tap 663 50; ev DOWN 1100 700; ev MOVE 1120 690; ev MOVE 1160 660; ev UP 1160 660; sleep 2; shot pos2; tap 432 50 3
+echo "##### 5 執行中：碰格子沒反應、停止的詢問視窗"
+tap 133 50 14; tap 900 250 1; shot locked; tap 301 50 2; shot askstop; adb shell input keyevent BACK; sleep 25; shot done
+adb shell "cat /data/data/$P/files/data/state" | head -c 1500; echo
+adb shell input keyevent HOME; sleep 5; shot home
 echo "##### 6 九格"
 stopapp; echo "--NINE--" >> $O/server.log; putstate turn 1 '{}' 0 3 3; start; sleep 20; shot nine1; sleep 50; shot nine2
 echo "開著的格子程序：$(adb shell ps -A -o NAME | grep -cE "$P:c[0-9]+\$")"
