@@ -47,6 +47,8 @@ const DEF = {
   memSave: false,      // 只載入正在點和下一個帳號
   settle: 3,           // 網頁載入好之後再等幾秒才開始點
   minGap: 0,           // 全場最小間隔（秒）
+  openGap: 5,          // 一鍵載入：每隔幾秒開一格
+  autoOpen: false,     // 打開 App 就自動一格一格載入
   jitter: 0,           // 隨機偏移（dp）
   hourCap: 0,          // 每個帳號每小時上限（0＝不限）
   keepScreen: true,
@@ -59,6 +61,7 @@ const DEF = {
   wasRunning: false,
   zooms: {},           // 每一格網頁的縮放（格子編號 → 0.8 之類），像瀏覽器的 80%、125%
 };
+const SHELL = +INFO.shell || 0;   // 外殼代號：舊外殼沒有的功能要避開
 let S = load();
 
 function load() {
@@ -149,7 +152,7 @@ window.onNative = function (type, d) {
     case 'page': ready[d.slot] = !!d.ok; break;
     case 'crash': ready[d.slot] = false; log(`第 ${d.slot + 1} 格網頁當掉，已重建`); break;
     case 'round': if (cur) { cur.round = d.round; updateProgress(true); } break;
-    case 'step': if (cur) { cur.step = d.step; updateProgress(false); } break;
+    case 'step': if (cur) { cur.step = stepMap[d.step] === undefined ? d.step : stepMap[d.step]; updateProgress(false); } break;
     case 'marker': onMarker(d); break;
     case 'cmd': onCmd(d.cmd); break;
     case 'lowmem': onLowMem(d.level >= 15); break;
@@ -183,7 +186,7 @@ async function cellMenu(slot) {
   const isLive = live[slot] !== undefined;
   const opts = [['取消', '']];
   if (!isLive && a) opts.push(['開啟', 'open']);
-  if (isLive) opts.push(['← 上一頁', 'back', 'primary']);
+  if (isLive && SHELL >= 14) opts.push(['← 上一頁', 'back', 'primary']);
   opts.push([`🔍 縮放（${Math.round((+(S.zooms[slot] || 1)) * 100)}%）`, 'zoom']);
   if (isLive) opts.push([focused === slot ? '⤡ 還原' : '⤢ 放大', 'focus'], ['⟳ 重新整理', 'reload'], ['🔇 靜音／取消', 'mute'], ['✕ 關閉這格', 'close', 'danger']);
   const r = await ask(`${name}`, opts);
@@ -240,26 +243,54 @@ function fixLayout(keep) {   // 一次最多 12 格：超過就把另一邊縮�
   const l = S.layout, other = keep === 'cols' ? 'rows' : 'cols';
   if (l.cols * l.rows > MAX_CELLS) { l[other] = Math.floor(MAX_CELLS / l[keep]); toast(`一次最多 ${MAX_CELLS} 格，改成橫 ${l.cols} × 直 ${l.rows}`); }
 }
-function applyLayout() {
+function applyLayout(open) {   // open：要不要把沒開的格子也打開（沒指定＝本來就有開著的才補開）
+  if (open === undefined) open = Object.keys(live).length > 0;
   fixLayout(S.layout.cols > S.layout.rows ? 'cols' : 'rows');
   const n = per(); Object.keys(live).forEach(k => { if (+k >= n || (accOfBatch(S.batch)[+k] || {}).id !== live[k]) closeSlot(+k); });
   N.layout(S.layout.cols, S.layout.rows, S.layout.gap);
   applyZooms();
   if (S.batch >= batches()) S.batch = 0;
-  showBatch(S.batch, !S.memSave);
+  showBatch(S.batch, open && !S.memSave);
 }
 
 /** 把第 b 批帳號擺到格子上；openAll＝全部打開（手動看、登入用），不然只標編號 */
 function showBatch(b, openAll) {
   S.batch = b; save();
   const list = accOfBatch(b);
+  loadRun++; loading = false;
   for (let i = 0; i < per(); i++) {
     const a = list[i];
     N.label(i, a ? a.label : '');
     N.count(i, a ? a.count % 100000 : 0);
-    if (a && openAll && a.on && urlOf(a)) openAcc(a); else if (!a) closeSlot(i);   // 這一批沒有這麼多帳號：真的關掉，下次輪回來才會重開
+    if (!a) closeSlot(i); else if (live[i] !== undefined && live[i] !== a.id) closeSlot(i);   // 這一批沒有這麼多帳號：真的關掉，下次輪回來才會重開
   }
   $('#batchChip').textContent = `第 ${b + 1} 批／共 ${batches()} 批`;
+  refreshLoad();
+  if (openAll) loadAll();
+}
+
+/** ⚡ 一鍵載入：一格一格開，每隔 S.openGap 秒開一格（同時全開會卡、也會吃光記憶體） */
+let loadRun = 0, loading = false;
+const notOpen = () => accOfBatch(S.batch).filter(a => a.on && urlOf(a) && live[slotOf(a)] !== a.id);
+function refreshLoad() {
+  const el = $('#bLoad'); if (!el) return;
+  const n = notOpen().length;
+  el.style.display = n || loading ? '' : 'none';
+  el.classList.toggle('primary', !loading); el.classList.toggle('on', loading);
+  el.textContent = loading ? `⏳ 載入中，還有 ${n} 格（按一下停）` : `⚡ 一鍵載入（${n} 格）`;
+}
+async function loadAll() {
+  const my = ++loadRun;
+  loading = true;
+  while (my === loadRun) {
+    const a = notOpen()[0];
+    if (!a) break;
+    openAcc(a);
+    refreshLoad();
+    if (!notOpen().length) break;
+    await new Promise(r => setTimeout(r, Math.max(0.7, +S.openGap || 0) * 1000));
+  }
+  if (my === loadRun) { loading = false; refreshLoad(); }
 }
 
 const live = {};   // slot → 帳號 id（目前那格開的是誰）
@@ -269,19 +300,20 @@ function openAcc(a) {
   N.label(slot, a.label); N.count(slot, a.count % 100000);
   ready[slot] = false;
   N.open(slot, a.profile, urlOf(a) || 'about:blank', !!S.desktop);
-  live[slot] = a.id;
+  live[slot] = a.id; refreshLoad();
   if (S.muted) setTimeout(() => N.mute(slot, true), 3000);
   return slot;
 }
-function closeSlot(slot) { N.close(slot); ready[slot] = false; delete live[slot]; }
+function closeSlot(slot) { N.close(slot); ready[slot] = false; delete live[slot]; refreshLoad(); }
 
 /** 換網址：開著的格子換過去，還沒開的（待命）也一起打開 */
 function applyUrlAll() {
   accOfBatch(S.batch).forEach(a => {
     if (!a.on || !urlOf(a)) return;
     const slot = slotOf(a);
-    if (live[slot] === a.id) { ready[slot] = false; N.navigate(slot, urlOf(a)); } else openAcc(a);
+    if (live[slot] === a.id) { ready[slot] = false; N.navigate(slot, urlOf(a)); }
   });
+  loadAll();
 }
 
 async function ensureReady(a) {
@@ -341,9 +373,26 @@ const kx = () => (S.posRef ? cellDp.w / S.posRef.w : 1), ky = () => (S.posRef ? 
 const r1 = (v) => Math.round(v * 10) / 10;
 const posNow = (s, slot) => { const p = posOf(s, slot); return { dx: r1(p.dx * kx()), dy: r1(p.dy * ky()), dx2: r1(p.dx2 * kx()), dy2: r1(p.dy2 * ky()) }; };
 
+/** 舊外殼不會隨機間隔：把連點拆成 3 下一小段，每段用不同的間隔 */
+let stepMap = [];
+function splitRandom(list) {
+  stepMap = [];
+  if (SHELL >= 14) return list;
+  const out = [];
+  list.forEach((s, i) => {
+    if (s.mode !== 'repeat' || !(+s.irand > 0)) { out.push(s); stepMap.push(i); return; }
+    const gap = () => Math.max(0.02, +s.interval + (Math.random() * 2 - 1) * s.irand);
+    for (let left = Math.max(1, +s.count || 1), first = true; left > 0; first = false) {
+      const n = Math.min(3, left); left -= n;
+      out.push(Object.assign({}, s, { count: n, interval: gap(), pre: first ? s.pre : 0, post: left > 0 ? gap() : s.post })); stepMap.push(i);
+    }
+  });
+  return out;
+}
+
 function jobSpec(slot, tag) {
   return JSON.stringify({ slot, tag, rounds: S.rounds, roundGap: S.roundGap, jitter: S.jitter,
-    steps: S.steps.filter(s => s.enabled).map(s => { const o = Object.assign({}, s, posNow(s, slot)); delete o.per; return o; }) });
+    steps: splitRandom(S.steps.filter(s => s.enabled)).map(s => { const o = Object.assign({}, s, posNow(s, slot)); delete o.per; return o; }) });
 }
 
 async function runJob(a, slot) {
@@ -541,6 +590,7 @@ $('#bTest').onclick = () => panelOpen && lastTab === 'test' ? closePanel() : ope
 $('#bMini').onclick = () => { closePanel(); N.mini(true); };
 $('#bUnfocus').onclick = () => { focused = -1; N.focus(-1); $('#bUnfocus').style.display = 'none'; };
 $('#bPos').onclick = () => togglePos();
+$('#bLoad').onclick = () => { if (loading) { loadRun++; loading = false; refreshLoad(); } else loadAll(); };
 
 // 記憶體
 function refreshMem() {
@@ -613,7 +663,7 @@ function togglePos() {
   if (focused >= 0) $('#bUnfocus').onclick();
   closePanel();
   posOn = true; posEach = false; refreshPos(); drawMarkers();
-  toast('按住圓點往旁邊拉開約 2 公分，圓點就會隔著距離跟著手指走');
+  toast(SHELL >= 14 ? '按住圓點往旁邊拉開約 2 公分，圓點就會隔著距離跟著手指走' : '拖圓點到要點的地方；「各自調」可以只動一格');
 }
 function onMarker(d) {
   const m = markerList(d.slot)[d.i]; if (!m) return;
@@ -740,7 +790,7 @@ const VIEWS = {
           <span style="flex:1"></span><button data-act="up">↑</button><button data-act="down">↓</button><button data-act="del" class="danger">刪除</button></div>
         <div class="seg" data-f="mode">${[['click', '點一下'], ['repeat', '連點'], ['double', '雙擊'], ['hold', '長按'], ['swipe', '滑動']].map(([v, t]) => `<button data-v="${v}" class="${s.mode === v ? 'on' : ''}">${t}</button>`).join('')}</div>
         <div class="grid2" style="margin-top:8px">
-          ${s.mode === 'repeat' ? stepNum(s, 'count', '連點幾下') + stepNum(s, 'interval', '每下間隔（秒）') : ''}
+          ${s.mode === 'repeat' ? stepNum(s, 'count', '連點幾下') + stepNum(s, 'interval', '每下間隔（秒）') + stepNum(s, 'irand', '隨機間隔（± 秒，0＝固定）') : ''}
           ${s.mode === 'hold' || s.mode === 'swipe' ? stepNum(s, 'hold', s.mode === 'hold' ? '按住幾秒' : '滑動花幾秒') : ''}
           ${stepNum(s, 'pre', '點之前等（秒）')}${stepNum(s, 'post', '點完再等（秒）')}
           ${stepNum(s, 'dx', '離右邊（dp）')}${stepNum(s, 'dy', '離下面（dp）')}
@@ -760,6 +810,7 @@ const VIEWS = {
       ${sw('autoRotate', '自動換批', '這一批跑完自動換下一批（例如 7 批 × 4 格＝28 個帳號），全部輪完才算一圈', 'est')}
       <div class="card" id="est">${estHtml()}</div>
       <h3>點擊步驟</h3>
+      <div class="hint">隨機間隔：例如每下間隔 0.08、隨機 0.03，每一下就會在 0.05～0.11 秒之間變。</div>
       <div class="hint">位置是「離格子右下角多遠」，格子大小變了也跟著。按主控列「🎯 位置」可以直接拖圓點設定，也可以每一格各自微調（這裡的數字是四格共用的位置）。自動點擊送的是真的觸控，遊戲中間的大畫面也點得到。</div>
       ${steps}
       <button id="addStep" class="primary">＋ 新增步驟</button>`;
@@ -796,7 +847,7 @@ const VIEWS = {
       <div class="card"><div class="big num">可用 ${((m.availMB || 0) / 1024).toFixed(1)} GB ／ 共 ${((m.totalMB || 0) / 1024).toFixed(1)} GB</div>
       <div class="hint">現在開著 ${m.live || 0} 格網頁。${m.low ? '<span class="bad">系統說記憶體不夠了</span>' : ''}</div></div>
       ${sw('memSave', '省記憶體模式', '一格一輪時，只載入「正在點」和「下一個」帳號，其他格子清空；輪到前先載入好。記憶體不夠時也會自動關掉閒置的格子。', 'layout')}
-      <div class="grid2">${num('settle', '網頁載入好之後再等（秒）')}${num('hourCap', '每個帳號每小時上限（0＝不限）', 1)}</div>
+      <div class="grid2">${num('openGap', '一鍵載入：每隔幾秒開一格')}${num('settle', '網頁載入好之後再等（秒）')}${num('hourCap', '每個帳號每小時上限（0＝不限）', 1)}</div>
       <div class="hint">每小時上限：例如遊戲每小時最多算 3000 下，填 3000，到了就跳過，全部到了就等到下一個整點再繼續。</div>
       <h3>效能</h3>
       <div class="row">
@@ -815,6 +866,7 @@ const VIEWS = {
       </div>
       <h3>設定一次就好</h3>
       ${sw('autoResume', '上次在跑，打開就自動接著跑', '平板重開、App 被關掉再打開，都會自動接著跑')}
+      ${sw('autoOpen', '打開 App 就自動一格一格載入', '關掉的話，要自己按上面的「⚡ 一鍵載入」')}
       ${sw('autoStart', '開機自動啟動 GridDeck', '', 'autoStart')}
       ${sw('autoUpdate', '自動更新介面', '有新版、而且沒在跑自動點擊時，自動下載更新（不用重裝，登入不會掉）')}
       <h3>權限</h3>
@@ -883,7 +935,7 @@ const VIEWS = {
       ・記錄檔在「🧪 測試工具」最下面，不會記任何密碼或登入資料。</div>`;
   },
 };
-function stepNum(s, f, label) { return `<label class="field"><span>${label}</span><input type="number" inputmode="decimal" step="any" data-sf="${f}" value="${esc(s[f])}"></label>`; }
+function stepNum(s, f, label) { if (s[f] === undefined) s[f] = 0; return `<label class="field"><span>${label}</span><input type="number" inputmode="decimal" step="any" data-sf="${f}" value="${esc(s[f])}"></label>`; }
 
 const BIND = {
   accounts(root) {
@@ -1069,7 +1121,7 @@ function applyTopPad() {
 function boot() {
   applyTopPad();
   N.engine(S.engine || 'gecko');
-  applyLayout();
+  applyLayout(!!S.autoOpen);
   refreshBar();
   refreshMem();
   setInterval(refreshMem, 5000);

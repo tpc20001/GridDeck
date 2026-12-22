@@ -2,7 +2,7 @@ name: android-emu
 # 在模擬器裡真的跑一次平板版（只在 emu-test 分支跑，不會發布）
 on:
   push:
-    branches: [emu-test]
+    branches: [emu-test, emu-web]
 jobs:
   emu:
     runs-on: ubuntu-latest

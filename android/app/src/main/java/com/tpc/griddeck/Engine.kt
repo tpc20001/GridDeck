@@ -67,8 +67,9 @@ class Engine(private val svc: GridService) {
                             "repeat" -> {
                                 val n = max(1, s.optInt("count", 1))
                                 val gap = s.optDouble("interval", 0.1)
+                                val rnd = s.optDouble("irand", 0.0)   // 隨機間隔（± 秒）
                                 for (k in 0 until n) {
-                                    if (k > 0) waitSec(gap)
+                                    if (k > 0) waitSec(if (rnd > 0) max(0.02, gap + (Math.random() * 2 - 1) * rnd) else gap)
                                     tap(cell, dx, dy, jitter, 0)
                                 }
                             }

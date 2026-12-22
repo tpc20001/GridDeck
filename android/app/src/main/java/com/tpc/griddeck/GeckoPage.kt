@@ -34,7 +34,18 @@ class GeckoPage(
     }
 
     val session: GeckoSession
-    val view: GeckoView = GeckoView(ctx)
+    /**
+     * 每一格都要像「正在用的那一頁」：同時只有一個視窗能有焦點，其他格的網頁會以為你離開了，
+     * 遊戲就自己暫停、或不收點擊。所以不管哪個視窗有焦點，都告訴網頁它是有焦點的。
+     */
+    val view: GeckoView = object : GeckoView(ctx) {
+        override fun onWindowFocusChanged(has: Boolean) { super.onWindowFocusChanged(has); keepAwake() }
+    }
+    fun keepAwake() {
+        if (!session.isOpen) return
+        session.setFocused(true)
+        session.setPriorityHint(GeckoSession.PRIORITY_HIGH)
+    }
     var title = ""; private set
     @Volatile private var canBack = false
 
@@ -50,8 +61,16 @@ class GeckoPage(
         session = GeckoSession(settings)
         session.progressDelegate = object : GeckoSession.ProgressDelegate {
             override fun onPageStart(s: GeckoSession, url: String) { if (!isPopup) host.onPageStart() }
-            override fun onPageStop(s: GeckoSession, success: Boolean) { if (!isPopup) host.onPageStop(success) }
+            override fun onPageStop(s: GeckoSession, success: Boolean) { keepAwake(); if (!isPopup) host.onPageStop(success) }
             override fun onProgressChange(s: GeckoSession, progress: Int) { if (!isPopup) host.onActivity() }
+        }
+        // 影片、遊戲聲音可以自動播放（預設會被擋，畫面就停在暫停）；其他權限（位置、相機、通知）照樣拒絕
+        session.permissionDelegate = object : GeckoSession.PermissionDelegate {
+            override fun onContentPermissionRequest(s: GeckoSession, perm: GeckoSession.PermissionDelegate.ContentPermission): GeckoResult<Int>? {
+                val ok = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE ||
+                    perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE
+                return GeckoResult.fromValue(if (ok) GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
+            }
         }
         session.contentDelegate = object : GeckoSession.ContentDelegate {
             override fun onTitleChange(s: GeckoSession, t: String?) { title = t ?: "" }
