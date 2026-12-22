@@ -134,9 +134,29 @@ window.onNative = function (type, d) {
     case 'import': doImport(d.text); break;
     case 'eval': if (evalCb[d.id]) { evalCb[d.id](d.result); delete evalCb[d.id]; } break;
     case 'mini': break;
+    case 'back': if ($('#modal').classList.contains('show')) { $('#mBtns button') && $('#mBtns button').click(); } else closePanel(); break;
+    case 'cellmenu': cellMenu(d.slot); break;
   }
 };
 const evalCb = {};
+
+/** 點格子左上角編號：這一格的選單 */
+let focused = -1;
+async function cellMenu(slot) {
+  const a = accOfBatch(S.batch)[slot];
+  const name = a ? a.label : `第 ${slot + 1} 格`;
+  const isLive = live[slot] !== undefined;
+  const opts = [['取消', '']];
+  if (!isLive && a) opts.push(['開啟', 'open']);
+  if (isLive) opts.push([focused === slot ? '⤡ 還原' : '⤢ 放大', 'focus'], ['⟳ 重新整理', 'reload'], ['🔇 靜音／取消', 'mute'], ['✕ 關閉這格', 'close', 'danger']);
+  const r = await ask(`${name}`, opts);
+  if (r === 'open') openAcc(a);
+  if (r === 'focus') { focused = focused === slot ? -1 : slot; N.focus(focused); $('#bUnfocus').style.display = focused >= 0 ? '' : 'none'; }
+  if (r === 'reload') N.reload(slot);
+  if (r === 'mute') { cellMuted[slot] = !cellMuted[slot]; N.mute(slot, !!cellMuted[slot]); toast(cellMuted[slot] ? '已靜音' : '已取消靜音'); }
+  if (r === 'close') { if (running && cur && slotOf(cur.a) === slot) { toast('這格正在點，先停止'); return; } closeSlot(slot); }
+}
+const cellMuted = {};
 
 function onCmd(c) {
   if (c === 'start') { if (!running) start(); }
@@ -418,7 +438,7 @@ $('#bNext').onclick = () => { showBatch((S.batch + 1) % batches(), true); refres
 $('#bSettings').onclick = () => panelOpen ? closePanel() : openPanel(lastTab || 'accounts');
 $('#bTest').onclick = () => panelOpen && lastTab === 'test' ? closePanel() : openPanel('test');
 $('#bMini').onclick = () => { closePanel(); N.mini(true); };
-$('#bUnfocus').onclick = () => { N.focus(-1); $('#bUnfocus').style.display = 'none'; };
+$('#bUnfocus').onclick = () => { focused = -1; N.focus(-1); $('#bUnfocus').style.display = 'none'; };
 $('#bPos').onclick = () => togglePos();
 
 // 記憶體
@@ -730,7 +750,7 @@ const BIND = {
         if (act === 'login') {
           if (running) { toast('先停止自動點擊再登入'); return; }
           showBatch(batchOf(a), false); const slot = openAcc(a);
-          closePanel(); N.focus(slot); $('#bUnfocus').style.display = '';
+          closePanel(); focused = slot; N.focus(slot); $('#bUnfocus').style.display = '';
           toast(`${a.label}：在這格登入，好了按「⤡ 回到全部格子」`);
           return;
         }
@@ -797,7 +817,7 @@ const BIND = {
     const slot = () => Math.max(0, (parseInt($('#tSlot').value, 10) || 1) - 1);
     const out = (t) => { $('#tOut').textContent = t; };
     $('#tOpen').onclick = () => { const s = slot(); N.open(s, $('#tProf').value.trim() || 'test', $('#tUrl').value.trim(), !!S.desktop); live[s] = '(測試)'; out(`第 ${s + 1} 格開啟中…（${S.desktop ? '電腦版' : '手機版'}網頁）`); };
-    $('#tFocus').onclick = () => { N.focus(slot()); closePanel(); $('#bUnfocus').style.display = ''; };
+    $('#tFocus').onclick = () => { focused = slot(); N.focus(focused); closePanel(); $('#bUnfocus').style.display = ''; };
     $('#tReload').onclick = () => N.reload(slot());
     $('#tClose').onclick = () => closeSlot(slot());
     $('#tTap').onclick = () => { N.tapOnce(slot(), -1, -1); out('已送出點擊（格子正中間）'); };

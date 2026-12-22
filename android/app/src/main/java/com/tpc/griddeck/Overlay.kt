@@ -6,6 +6,7 @@ import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -32,7 +33,22 @@ class Overlay(val svc: GridService) {
     private val density = svc.resources.displayMetrics.density
     fun dp(v: Number) = (v.toFloat() * density).toInt()
 
-    val root = FrameLayout(svc)
+    /** 返回鍵：有彈出視窗先關它；設定面板開著就關面板；不然縮成迷你浮窗 */
+    val root = object : FrameLayout(svc) {
+        override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+            if (e.keyCode == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) onBack(); return true }
+            return super.dispatchKeyEvent(e)
+        }
+    }
+    private var popupClose: (() -> Unit)? = null
+
+    private fun onBack() {
+        when {
+            popupHost.visibility == View.VISIBLE -> { popupClose?.invoke(); hidePopup() }
+            expanded -> svc.bridge.emit("back", JSONObject())
+            !mini -> setMini(true)
+        }
+    }
     val grid = FrameLayout(svc)
     val control = WebView(svc)
     private val miniBar = LinearLayout(svc)
@@ -279,6 +295,7 @@ class Overlay(val svc: GridService) {
             setPadding(dp(14), 0, dp(14), 0)
             setOnClickListener { onClose(); hidePopup() }
         }
+        popupClose = onClose
         box.addView(bar, LinearLayout.LayoutParams(-1, dp(44)))
         (v.parent as? ViewGroup)?.removeView(v)
         box.addView(v, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -288,5 +305,5 @@ class Overlay(val svc: GridService) {
         if (mini) setMini(false)
     }
 
-    fun hidePopup() { popupHost.removeAllViews(); popupHost.visibility = View.GONE }
+    fun hidePopup() { popupHost.removeAllViews(); popupHost.visibility = View.GONE; popupClose = null }
 }

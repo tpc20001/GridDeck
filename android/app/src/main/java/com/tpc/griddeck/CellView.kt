@@ -70,6 +70,9 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         labelView.textSize = 26f
         labelView.setPadding(ov.dp(6), 0, ov.dp(6), 0)
         labelView.visibility = View.GONE
+        // 點左上角編號：這一格的選單（放大、重新整理、靜音、關閉）
+        labelView.setOnClickListener { ov.svc.bridge.emit("cellmenu", JSONObject().put("slot", slot)) }
+        placeholder.setOnClickListener { ov.svc.bridge.emit("cellmenu", JSONObject().put("slot", slot)) }
         addView(labelView, LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(ov.dp(6), ov.dp(8), 0, 0) })
 
         val countBox = LinearLayout(context).apply {
