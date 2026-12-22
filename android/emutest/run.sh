@@ -20,9 +20,18 @@ PY
 adb shell mkdir -p $D; adb push st.json $D/state >/dev/null
 U=$(adb shell stat -c %u /data/data/$P | tr -d '\r'); adb shell chown -R $U:$U /data/data/$P/files; adb shell restorecon -R /data/data/$P/files
 }
-shot() { adb exec-out screencap -p > $O/$1.png; }
+pip install -q --break-system-packages pillow 2>/dev/null
+shot() { # 截圖縮小後直接印在執行記錄裡
+adb exec-out screencap -p > $O/$1.png
+python3 -c "
+import base64,io,sys
+from PIL import Image
+i=Image.open('$O/$1.png').convert('RGB'); i.thumbnail((1100,1100)); b=io.BytesIO(); i.save(b,'JPEG',quality=50)
+t=base64.b64encode(b.getvalue()).decode()
+for k in range(0,len(t),4000): print('IMG:$1:'+t[k:k+4000])"
+}
 info() { echo "== $1 $(date +%T)"; adb shell "ps -A -o PID,RSS,NAME | grep $P"; adb shell "dumpsys meminfo | grep -E 'Total RAM|Free RAM'"; adb shell "cat /data/data/$P/files/logs/*.log" | tail -${2:-25}; }
-start() { adb shell am start -W -n $P/.MainActivity | tail -2; }
+start() { adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n $P/.MainActivity | tail -2; }
 stopapp() { adb shell am force-stop $P; sleep 3; }
 
 echo "##### 1 四格同時打開 90 秒"
