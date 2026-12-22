@@ -65,6 +65,8 @@ class Overlay(val svc: GridService) {
     private var fullW = 0; private var fullH = 0
     private val miniBarDp = 40
     private var attached = false
+    private var locked = false
+    private var cellW = 0; private var cellH = 0
 
     private val lp = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
@@ -90,8 +92,17 @@ class Overlay(val svc: GridService) {
 
         // 迷你模式時蓋在格子上面：擋掉誤觸，拖它也能移動浮窗（自動點擊是直接送進網頁，不受影響）
         shield.visibility = View.GONE
-        shield.setOnTouchListener(dragger())
-        root.addView(shield, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(miniBarDp) })
+        val drag = dragger()
+        shield.setOnTouchListener { v, e ->
+            if (mini) return@setOnTouchListener drag.onTouch(v, e)
+            // 全螢幕鎖住時：手碰不到網頁（不會干擾自動點擊）；點一下＝打開那一格的選單
+            if (e.actionMasked == MotionEvent.ACTION_UP) {
+                val slot = slotAt(e.x, e.y)
+                if (slot >= 0) svc.bridge.emit("cellmenu", JSONObject().put("slot", slot))
+            }
+            true
+        }
+        root.addView(shield, 1, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(miniBarDp) })   // 在格子上面、主控列下面
 
         popupHost.visibility = View.GONE
         popupHost.setBackgroundColor(Color.parseColor("#CC000000"))
@@ -208,7 +219,7 @@ class Overlay(val svc: GridService) {
         } else {
             control.visibility = View.VISIBLE
             miniBar.visibility = View.GONE
-            shield.visibility = View.GONE
+            shield.visibility = if (locked) View.VISIBLE else View.GONE
             grid.scaleX = 1f; grid.scaleY = 1f
             glp.width = -1; glp.height = -1; glp.topMargin = dp(barDp)
             lp.width = WindowManager.LayoutParams.MATCH_PARENT; lp.height = WindowManager.LayoutParams.MATCH_PARENT
@@ -217,6 +228,7 @@ class Overlay(val svc: GridService) {
             root.clipToOutline = false
         }
         grid.layoutParams = glp
+        (shield.layoutParams as FrameLayout.LayoutParams).let { it.topMargin = if (mini) dp(miniBarDp) else dp(barDp); shield.layoutParams = it }
         val clp = control.layoutParams as FrameLayout.LayoutParams
         clp.height = if (expanded) -1 else dp(barDp)
         control.layoutParams = clp
@@ -225,6 +237,17 @@ class Overlay(val svc: GridService) {
     }
 
     fun setProgress(t: String) { miniText.text = t }
+
+    /** 跑自動點擊時鎖住格子：手碰到也不會干擾（暫停／介入時解開） */
+    fun lock(on: Boolean) { locked = on; if (!mini) shield.visibility = if (on) View.VISIBLE else View.GONE }
+
+    private fun slotAt(x: Float, y: Float): Int {
+        if (focus >= 0) return focus
+        if (cellW <= 0 || cellH <= 0) return -1
+        val g = dp(gapDp)
+        val c = (x / (cellW + g)).toInt(); val r = (y / (cellH + g)).toInt()
+        return if (c in 0 until cols && r in 0 until rows) r * cols + c else -1
+    }
 
     fun keepScreen(on: Boolean) {
         lp.flags = if (on) lp.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -269,6 +292,7 @@ class Overlay(val svc: GridService) {
         val g = dp(gapDp)
         val cw = (w - g * (cols - 1)) / cols
         val ch = (h - g * (rows - 1)) / rows
+        cellW = cw; cellH = ch
         for ((i, c) in cells) {
             val p = c.layoutParams as FrameLayout.LayoutParams
             if (i >= n) { c.visibility = View.GONE; continue }

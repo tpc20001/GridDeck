@@ -78,6 +78,7 @@ class Bridge(private val svc: GridService) {
     @JavascriptInterface fun mini(on: Boolean) = ui { ov.setMini(on) }
     @JavascriptInterface fun expand(on: Boolean) = ui { ov.expand(on) }
     @JavascriptInterface fun bar(dp: Int) = ui { ov.setBar(dp) }
+    @JavascriptInterface fun lock(on: Boolean) = ui { ov.lock(on) }
 
     // ---------------------------------------------------------------- 格子
     @JavascriptInterface fun open(slot: Int, profile: String, url: String, desktop: Boolean) = ui { ov.cell(slot).open(profile, url, desktop) }

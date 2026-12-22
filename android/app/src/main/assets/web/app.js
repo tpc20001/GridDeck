@@ -4,19 +4,27 @@
 'use strict';
 
 // ============================================================ 原生橋（在電腦瀏覽器打開時用假的，方便測試畫面）
-const N = window.GDN || (function () {
-  const noop = () => {}; const fake = {};
-  ['layout','focus','mini','expand','bar','open','close','navigate','reload','label','count','mute','run','stop','stopAll','pause','minGap',
-   'tapOnce','markers','hideMarkers','progress','running','toast','log','save','autoStart','openSettings','openUrl','checkUpdate',
-   'applyUpdate','reloadUi','exit','importFile','evalIn'].forEach(k => fake[k] = noop);
-  fake.info = () => JSON.stringify({ version: 'dev', shell: 0, web: 'dev', multiProfile: true, webview: 'browser', android: '-', model: 'PC' });
-  fake.memory = () => JSON.stringify({ totalMB: 12000, availMB: 6000, low: false, live: 0 });
-  fake.perms = () => JSON.stringify({ overlay: true, notify: true, battery: false, autoStart: false });
-  fake.cellInfo = () => '[]'; fake.logs = () => ''; fake.exportFile = () => '下載/test.json';
-  fake.load = (k) => localStorage.getItem('gd_' + k) || ''; fake.save = (k, v) => localStorage.setItem('gd_' + k, v);
-  fake.deleteAccountData = () => true;
-  return fake;
-})();
+// 原生物件不能直接改它的方法，所以包一層：每個方法都轉呼叫原生；沒有原生（在電腦瀏覽器打開）就用假的
+const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','open','close','navigate','reload','label','count','mute',
+  'cellInfo','evalIn','deleteAccountData','run','stop','stopAll','pause','minGap','tapOnce','markers','hideMarkers','progress','running',
+  'toast','log','logs','save','load','exportFile','importFile','openSettings','autoStart','openUrl','checkUpdate','applyUpdate','reloadUi','exit'];
+const FAKE = {
+  info: () => JSON.stringify({ version: 'dev', shell: 0, web: 'dev', multiProfile: true, webview: 'browser', android: '-', model: 'PC' }),
+  memory: () => JSON.stringify({ totalMB: 12000, availMB: 6000, low: false, live: 0 }),
+  perms: () => JSON.stringify({ overlay: true, notify: true, battery: false, autoStart: false }),
+  cellInfo: () => '[]', logs: () => '', exportFile: () => '下載/test.json', deleteAccountData: () => true,
+  load: (k) => localStorage.getItem('gd_' + k) || '', save: (k, v) => localStorage.setItem('gd_' + k, v),
+};
+const N = {};
+METHODS.forEach(k => {
+  N[k] = (...args) => {
+    try {
+      if (window.GDN && typeof window.GDN[k] === 'function') return window.GDN[k](...args);
+      if (!window.GDN && FAKE[k]) return FAKE[k](...args);
+    } catch (e) { console.error('GDN.' + k + ' 失敗：' + e.message); }
+    return undefined;
+  };
+});
 const INFO = (() => { try { return JSON.parse(N.info()); } catch (e) { return {}; } })();
 
 // ============================================================ 設定（存在 App 裡）
@@ -41,6 +49,7 @@ const DEF = {
   jitter: 0,           // 隨機偏移（dp）
   hourCap: 0,          // 每個帳號每小時上限（0＝不限）
   keepScreen: true,
+  lockGrid: true,      // 跑的時候鎖住格子（手碰到不會干擾）
   autoResume: true,    // 打開 App 時，上次在跑就自動接著跑
   autoStart: false,    // 開機自動啟動
   schedule: { on: false, start: '', stop: '' },
@@ -270,6 +279,7 @@ async function start() {
   S.wasRunning = true; saveNow();
   N.minGap(S.mode === 'deal' ? dealGap() : S.minGap);
   N.running(true, !!S.keepScreen);
+  N.lock(!!S.lockGrid);
   refreshBar();
   log(`開始（${modeName()}，${S.accounts.filter(a => a.on).length} 個帳號）`);
   const my = runId;
@@ -281,15 +291,16 @@ async function start() {
 
 function finish(natural) {
   running = false; paused = false; cur = null;
-  N.stopAll(); N.pause(false); N.running(false, false); N.minGap(0);
-  if (natural) { S.wasRunning = false; saveNow(); setStatus('全部跑完 ✅'); N.progress('全部跑完 ✅'); log('全部跑完'); }
+  N.stopAll(); N.pause(false); N.running(false, false); N.minGap(0); N.lock(false);
   refreshBar();
+  if (natural) { S.wasRunning = false; saveNow(); setStatus('全部跑完 ✅'); N.progress('全部跑完 ✅'); log('全部跑完'); }
 }
 
 async function stop() {
   runId++;
   S.wasRunning = false; saveNow();
   finish(false);
+  refreshBar();
   setStatus('已停止'); N.progress('已停止');
   log('停止');
 }
@@ -297,6 +308,7 @@ async function stop() {
 function togglePause() {
   paused = !paused;
   N.pause(paused);
+  N.lock(!paused && !!S.lockGrid);   // 暫停＝介入：手可以操作網頁
   if (paused) pauseAt = Date.now(); else pausedMs += Date.now() - pauseAt;
   refreshBar(); updateProgress(true);
 }
@@ -663,6 +675,7 @@ const VIEWS = {
       </div>
       <div class="hint">省電：省記憶體模式＋跑完讓螢幕可以關。平衡：省記憶體模式＋跑的時候螢幕不關。效能：全部格子都開著（切換最快，最吃記憶體）。</div>
       ${sw('keepScreen', '跑的時候螢幕不關', '螢幕關掉時，有些遊戲會停住不動，建議打開')}
+      ${sw('lockGrid', '跑的時候鎖住格子', '手碰到格子不會干擾自動點擊；點格子會出現那一格的選單。按「⏸ 暫停」就解開，可以自己操作。')}
       <h3>排程</h3>
       ${sw('schedule.on', '照時間自動開始／停止', '')}
       <div class="grid2">
