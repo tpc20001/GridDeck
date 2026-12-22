@@ -25,6 +25,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import org.json.JSONArray
+import org.mozilla.geckoview.GeckoPreferenceController
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoRuntimeSettings
 import java.io.File
@@ -64,6 +65,10 @@ open class CellHostService : Service() {
     private var curW = 0; private var curH = 0; private var curScale = 1f
     /** 這一格網頁的縮放（像瀏覽器的 80%、125%）：網頁本身用比較大／小的畫面排版，再縮放顯示 */
     private var zoom = 1f
+    /** 網頁畫面另外再放大的倍數（只有網頁寬度比格子還窄時才需要），觸控座標要用它換算 */
+    private var viewScale = 1f
+    private var pageWidth = 0      // 已經告訴 Firefox 的電腦版網頁寬度
+    private var nudge = 0
     private val density get() = resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * density).toInt()
 
@@ -265,13 +270,38 @@ open class CellHostService : Service() {
         try { wm.updateViewLayout(r, lp) } catch (_: Exception) { }
     }
 
+    /**
+     * 電腦版網頁在 Firefox 裡固定用 980 寬排版（再縮成格子大小），所以只改畫面大小是放大不了的（V1.1.3～1.1.5 的縮放沒效就是這樣）。
+     * 改成直接告訴 Firefox 網頁要多寬：150% ＝ 980 ÷ 1.5。每格是自己的 Firefox，所以每格可以不一樣。
+     * Firefox 不接受比格子還窄的寬度，那種情況就把畫面排小一點再放大顯示。
+     */
     private fun applyZoom() {
         if (root == null || curW <= 0) return
+        if (desktop) {
+            val want = BASE_WIDTH / zoom
+            val cellDp = curW / density
+            viewScale = if (want >= cellDp) 1f else cellDp / want
+            setPageWidth(want.toInt())
+        } else viewScale = zoom
+        placeHolder()
+    }
+
+    private fun placeHolder() {
         val lp2 = holder.layoutParams as FrameLayout.LayoutParams
-        lp2.width = (curW / zoom).toInt(); lp2.height = (curH / zoom).toInt()
-        holder.layoutParams = lp2
+        val w = (curW / viewScale).toInt(); val h = (curH / viewScale).toInt() - nudge
+        if (lp2.width != w || lp2.height != h) { lp2.width = w; lp2.height = h; holder.layoutParams = lp2 }
         holder.pivotX = 0f; holder.pivotY = 0f
-        holder.scaleX = zoom; holder.scaleY = zoom
+        holder.scaleX = viewScale; holder.scaleY = viewScale
+    }
+
+    private fun setPageWidth(w: Int) {
+        if (runtime == null || w == pageWidth) return
+        pageWidth = w
+        GeckoPreferenceController.setGeckoPref("browser.viewport.desktopWidth", w, GeckoPreferenceController.PREF_BRANCH_DEFAULT).accept({
+            // 畫面大小動 1 點再還原，Firefox 才會馬上重新排版（不用重新整理，遊戲不會斷）
+            main.postDelayed({ if (root != null) { nudge = 1; placeHolder() } }, 200)
+            main.postDelayed({ if (root != null) { nudge = 0; placeHolder() } }, 700)
+        }, { e -> log("縮放設定失敗：${e?.message}") })
     }
 
     private fun setLabel(t: String) {
@@ -291,7 +321,7 @@ open class CellHostService : Service() {
         val v = page?.view ?: return
         val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
         // 格子上的位置 → 網頁畫面上的位置（有縮放的話要換算）
-        val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x / zoom; this.y = y / zoom; pressure = 1f; size = 1f })
+        val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x / viewScale; this.y = y / viewScale; pressure = 1f; size = 1f })
         val ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         v.dispatchTouchEvent(ev)
         ev.recycle()
@@ -368,6 +398,7 @@ open class CellHostService : Service() {
     companion object {
         const val OPEN = 1; const val NAV = 2; const val RELOAD = 3; const val LAYOUT = 4; const val LABEL = 5; const val COUNT = 6
         const val TOUCH = 7; const val MARKERS = 8; const val HIDE_MARKERS = 9; const val LOCK = 10; const val EVAL = 11; const val QUIT = 12; const val ZOOM = 13
+        const val BASE_WIDTH = 980f
         const val R_START = 101; const val R_PAGE = 102; const val R_ACT = 103; const val R_MENU = 104; const val R_BACK = 105
         const val R_MARKER = 106; const val R_EVAL = 107; const val R_GONE = 108
     }

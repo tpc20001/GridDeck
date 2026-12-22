@@ -1,7 +1,7 @@
 #!/bin/bash
 # 在模擬器裡真的跑四格：同時開、點擊、關掉重開登入還在、系統有沒有把 App 收掉
 P=com.tpc.griddeck; O=out; mkdir -p $O
-python3 android/emutest/server.py > $O/server.log 2>&1 &
+python3 android/emutest/server.py >> $O/server.log 2>/dev/null &
 adb root; sleep 5; adb wait-for-device
 adb shell wm size 1280x800; adb shell wm density 160
 adb logcat -G 16M; adb logcat -c
@@ -36,16 +36,16 @@ start() { adb shell am start -W -a android.intent.action.MAIN -c android.intent.
 stopapp() { adb shell am force-stop $P; sleep 3; }
 
 echo "##### 1 四格同時打開 90 秒"
-putstate all 1 '{"0":1.5}' 0; start; for i in 1 2 3; do sleep 30; shot open$i; done; info open 60
+putstate all 1 '{"0":1.5,"1":0.5,"2":2}' 0; start; for i in 1 2 3; do sleep 30; shot open$i; done; info open 60
 echo "##### 2 關掉重開，登入要還在；同時點 100 下"
 stopapp; echo "--RESTART--" >> $O/server.log
-putstate all 1 '{"0":1.5}' 1; start; sleep 75; shot all; info all
+putstate all 1 '{"0":1.5,"1":0.5,"2":2}' 1; start; sleep 75; shot all; info all
 echo "##### 3 一格一輪"
 stopapp; echo "--TURN--" >> $O/server.log
-putstate turn 1 '{"0":1.5}' 1; start; sleep 90; shot turn; info turn
+putstate turn 1 '{"0":1.5,"1":0.5,"2":2}' 1; start; sleep 90; shot turn; info turn
 echo "##### 4 執行中直接按上方的暫停、再按設定"
 stopapp; echo "--TAP--" >> $O/server.log
-putstate all 5 '{"0":1.5}' 1; start; sleep 50
+putstate all 5 '{"0":1.5,"1":0.5,"2":2}' 1; start; sleep 50
 adb shell input tap 960 250; sleep 3; shot cellmenu; adb shell input keyevent BACK; sleep 3
 adb shell input tap 230 50; sleep 4; shot paused
 adb shell input tap 794 50; sleep 4; shot settings
