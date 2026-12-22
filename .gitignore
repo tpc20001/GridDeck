@@ -8,3 +8,11 @@ out/
 **/Profiles/
 **/logs/
 **/backups/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/web/manifest.json
+*.jks

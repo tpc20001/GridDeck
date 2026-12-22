@@ -1,0 +1,56 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// 版本號看 android/version.txt；外殼代號看 android/shell.txt（原生程式有改才加 1，網頁套件會檢查）
+val ver = rootProject.file("version.txt").readText().trim()
+val shellLevel = rootProject.file("shell.txt").readText().trim().toInt()
+val vp = ver.split(".").map { it.toInt() }
+val ksFile: String? = System.getenv("KS_FILE")
+
+android {
+    namespace = "com.tpc.griddeck"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.tpc.griddeck"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = vp[0] * 10000 + vp[1] * 100 + vp[2]
+        versionName = ver
+        buildConfigField("int", "SHELL", shellLevel.toString())
+    }
+
+    buildFeatures { buildConfig = true }
+
+    signingConfigs {
+        create("release") {
+            if (ksFile != null) {
+                storeFile = file(ksFile)
+                storePassword = System.getenv("KS_PASS")
+                keyAlias = "griddeck"
+                keyPassword = System.getenv("KS_PASS")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = if (ksFile != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.webkit:webkit:1.12.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+}

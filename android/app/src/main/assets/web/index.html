@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>GridDeck</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="bar">
+  <div class="logo"><i><b style="background:#14B8A6"></b><b style="background:#38BDF8"></b><b style="background:#F59E0B"></b><b style="background:#F43F5E"></b></i>GridDeck</div>
+  <button id="bStart" class="primary">▶ 開始</button>
+  <button id="bPause" disabled>⏸ 暫停</button>
+  <button id="bStop" disabled>■ 停止</button>
+  <div class="sep"></div>
+  <button id="bMode">🔁 一格一輪</button>
+  <button id="bPrev">◀</button>
+  <span class="chip" id="batchChip">第 1 批</span>
+  <button id="bNext">▶</button>
+  <button id="bUnfocus" style="display:none" class="on">⤡ 回到全部格子</button>
+  <div class="sep"></div>
+  <button id="bPos">🎯 位置</button>
+  <button id="bSettings">⚙ 設定</button>
+  <button id="bTest">🧪 測試</button>
+  <button id="bMini">➖ 迷你</button>
+  <span class="chip" id="memChip">記憶體 —</span>
+  <div id="status">待命</div>
+</div>
+
+<div id="panel">
+  <div id="tabs"></div>
+  <div id="body"></div>
+</div>
+
+<div id="modal"><div class="box"><p id="mText"></p><div class="btns" id="mBtns"></div></div></div>
+<div id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

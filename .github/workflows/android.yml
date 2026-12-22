@@ -1,0 +1,87 @@
+name: android
+
+# android/ 有改就打包平板版 APK＋網頁套件，發到 Releases（標籤 android-v版本，標成「預先發布」，不影響電腦版的 ☁ 更新）
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Version
+        id: ver
+        run: |
+          echo "version=$(tr -d '[:space:]' < android/version.txt)" >> "$GITHUB_OUTPUT"
+          echo "shell=$(tr -d '[:space:]' < android/shell.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Web manifest
+        run: |
+          printf '{"version":"%s","minShell":%s}\n' "${{ steps.ver.outputs.version }}" "${{ steps.ver.outputs.shell }}" > android/app/src/main/assets/web/manifest.json
+
+      - name: Keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/gd.jks"
+            echo "KS_FILE=$RUNNER_TEMP/gd.jks" >> "$GITHUB_ENV"
+            echo "SIGNED=yes" >> "$GITHUB_ENV"
+          else
+            echo "SIGNED=no" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build
+        working-directory: android
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Package
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          cp android/app/build/outputs/apk/release/app-release.apk "GridDeck-Android_V$V.apk"
+          (cd android/app/src/main/assets/web && zip -r "$GITHUB_WORKSPACE/web-$V.zip" .)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GridDeck-Android_V${{ steps.ver.outputs.version }}
+          path: |
+            GridDeck-Android_V${{ steps.ver.outputs.version }}.apk
+            web-${{ steps.ver.outputs.version }}.zip
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          TAG="android-v$V"
+          SIGNNOTE=""
+          if [ "$SIGNED" != "yes" ]; then SIGNNOTE="（測試簽章：還沒設定 GitHub Secrets，之後換正式簽章時要先解除安裝一次）"; fi
+          NOTES="GridDeck 平板版 V$V $SIGNNOTE
+          下載 apk 安裝（第一次要允許「安裝未知應用程式」）。之後在 App 裡按「☁ 檢查更新」就好。
+          minShell=${{ steps.ver.outputs.shell }}"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "GridDeck-Android_V$V.apk" "web-$V.zip" --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "GridDeck-Android_V$V.apk" "web-$V.zip" --title "GridDeck 平板版 V$V" --notes "$NOTES" --prerelease --latest=false
+          fi

@@ -1,0 +1,292 @@
+package com.tpc.griddeck
+
+import android.annotation.SuppressLint
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.ConsoleMessage
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import org.json.JSONObject
+
+/**
+ * 懸浮視窗：上面是主控列（網頁套件，可熱更新），下面是格子。
+ * 全螢幕模式＝蓋滿整個畫面；迷你模式＝縮成小浮窗（格子照常在跑、照常被點），可以拖來拖去。
+ */
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+class Overlay(val svc: GridService) {
+    private val wm = svc.getSystemService(WindowManager::class.java)
+    private val density = svc.resources.displayMetrics.density
+    fun dp(v: Number) = (v.toFloat() * density).toInt()
+
+    val root = FrameLayout(svc)
+    val grid = FrameLayout(svc)
+    val control = WebView(svc)
+    private val miniBar = LinearLayout(svc)
+    private val miniText = TextView(svc)
+    private val shield = View(svc)
+    val popupHost = FrameLayout(svc)
+    val cells = HashMap<Int, CellView>()
+
+    var cols = 2; var rows = 2; var gapDp = 2; var focus = -1
+    var mini = false; private set
+    private var expanded = false
+    private var barDp = 52
+    private var miniScale = App.prefs().getFloat("miniScale", 0.32f)
+    private var fullW = 0; private var fullH = 0
+    private val miniBarDp = 40
+    private var attached = false
+
+    private val lp = WindowManager.LayoutParams(
+        WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        PixelFormat.TRANSLUCENT
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+    }
+
+    init {
+        root.setBackgroundColor(Color.parseColor("#0B1220"))
+        grid.setBackgroundColor(Color.BLACK)
+        root.addView(grid, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(barDp) })
+
+        setupControl()
+        root.addView(control, FrameLayout.LayoutParams(-1, dp(barDp)))
+
+        setupMiniBar()
+        root.addView(miniBar, FrameLayout.LayoutParams(-1, dp(miniBarDp)))
+        miniBar.visibility = View.GONE
+
+        // 迷你模式時蓋在格子上面：擋掉誤觸，拖它也能移動浮窗（自動點擊是直接送進網頁，不受影響）
+        shield.visibility = View.GONE
+        shield.setOnTouchListener(dragger())
+        root.addView(shield, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(miniBarDp) })
+
+        popupHost.visibility = View.GONE
+        popupHost.setBackgroundColor(Color.parseColor("#CC000000"))
+        root.addView(popupHost, FrameLayout.LayoutParams(-1, -1))
+
+        grid.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
+            if (!mini && (r - l != or - ol || b - t != ob - ot)) grid.post { layoutCells() }
+        }
+    }
+
+    // ------------------------------------------------------------------ 主控列（網頁套件）
+    private fun setupControl() {
+        control.setBackgroundColor(Color.parseColor("#0B1220"))
+        control.settings.javaScriptEnabled = true
+        control.settings.domStorageEnabled = true
+        @Suppress("DEPRECATION")
+        control.settings.allowFileAccess = true
+        control.addJavascriptInterface(svc.bridge, "GDN")
+        control.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Lg.w("[介面錯誤] ${m.message()} @${m.lineNumber()}")
+                return true
+            }
+            override fun onJsAlert(v: WebView?, u: String?, msg: String?, r: JsResult): Boolean { r.confirm(); return true }
+            override fun onJsConfirm(v: WebView?, u: String?, msg: String?, r: JsResult): Boolean { r.confirm(); return true }
+            override fun onJsPrompt(v: WebView?, u: String?, msg: String?, d: String?, r: JsPromptResult): Boolean { r.cancel(); return true }
+        }
+        control.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                val u = req.url.toString()
+                if (u.startsWith("http")) { svc.bridge.openUrl(u); return true }
+                return false
+            }
+        }
+        reloadControl()
+    }
+
+    fun reloadControl() { control.loadUrl(Updater.controlUrl(svc)) }
+
+    fun setBar(dpH: Int) { barDp = dpH; applyMode() }
+    fun expand(on: Boolean) { expanded = on; applyMode() }
+
+    // ------------------------------------------------------------------ 迷你浮窗
+    private fun setupMiniBar() {
+        miniBar.orientation = LinearLayout.HORIZONTAL
+        miniBar.gravity = Gravity.CENTER_VERTICAL
+        miniBar.setBackgroundColor(Color.parseColor("#111A2E"))
+        miniBar.setPadding(dp(8), 0, dp(4), 0)
+        miniText.setTextColor(Color.WHITE)
+        miniText.textSize = 12f
+        miniText.maxLines = 1
+        miniText.ellipsize = TextUtils.TruncateAt.END
+        miniText.text = "GridDeck"
+        miniBar.addView(miniText, LinearLayout.LayoutParams(0, -1, 1f).apply { }.also { miniText.gravity = Gravity.CENTER_VERTICAL })
+        fun btn(t: String, click: () -> Unit) = TextView(svc).apply {
+            text = t; setTextColor(Color.WHITE); textSize = 16f; gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(10), 0)
+            setOnClickListener { click() }
+            miniBar.addView(this, LinearLayout.LayoutParams(-2, -1))
+        }
+        btn("⏸") { svc.bridge.emit("cmd", JSONObject().put("cmd", "pause")) }
+        btn("－") { resizeMini(-0.04f) }
+        btn("＋") { resizeMini(0.04f) }
+        btn("⤢") { setMini(false) }
+        miniBar.setOnTouchListener(dragger())
+        val bg = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#0B1220")) }
+        root.background = bg
+    }
+
+    private fun dragger(): View.OnTouchListener {
+        var sx = 0f; var sy = 0f; var ox = 0; var oy = 0
+        return View.OnTouchListener { _, e ->
+            if (!mini) return@OnTouchListener false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y }
+                MotionEvent.ACTION_MOVE -> {
+                    lp.x = ox + (e.rawX - sx).toInt(); lp.y = oy + (e.rawY - sy).toInt()
+                    update()
+                }
+                MotionEvent.ACTION_UP -> App.prefs().edit().putInt("miniX", lp.x).putInt("miniY", lp.y).apply()
+            }
+            true
+        }
+    }
+
+    private fun resizeMini(d: Float) {
+        miniScale = (miniScale + d).coerceIn(0.15f, 0.8f)
+        App.prefs().edit().putFloat("miniScale", miniScale).apply()
+        applyMode()
+    }
+
+    fun setMini(on: Boolean) {
+        if (on == mini) return
+        if (on && (fullW <= 0 || fullH <= 0)) { fullW = grid.width; fullH = grid.height }
+        mini = on
+        if (on) { lp.x = App.prefs().getInt("miniX", dp(24)); lp.y = App.prefs().getInt("miniY", dp(120)) }
+        applyMode()
+        svc.bridge.emit("mini", JSONObject().put("on", on))
+    }
+
+    private fun applyMode() {
+        val glp = grid.layoutParams as FrameLayout.LayoutParams
+        if (mini) {
+            control.visibility = View.GONE
+            miniBar.visibility = View.VISIBLE
+            shield.visibility = View.VISIBLE
+            glp.width = fullW; glp.height = fullH; glp.topMargin = dp(miniBarDp)
+            grid.pivotX = 0f; grid.pivotY = 0f
+            grid.scaleX = miniScale; grid.scaleY = miniScale
+            lp.width = (fullW * miniScale).toInt().coerceAtLeast(dp(220))
+            lp.height = (fullH * miniScale).toInt() + dp(miniBarDp)
+            lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            root.clipToOutline = true
+        } else {
+            control.visibility = View.VISIBLE
+            miniBar.visibility = View.GONE
+            shield.visibility = View.GONE
+            grid.scaleX = 1f; grid.scaleY = 1f
+            glp.width = -1; glp.height = -1; glp.topMargin = dp(barDp)
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT; lp.height = WindowManager.LayoutParams.MATCH_PARENT
+            lp.x = 0; lp.y = 0
+            lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            root.clipToOutline = false
+        }
+        grid.layoutParams = glp
+        val clp = control.layoutParams as FrameLayout.LayoutParams
+        clp.height = if (expanded) -1 else dp(barDp)
+        control.layoutParams = clp
+        update()
+        if (!mini) grid.post { layoutCells() }
+    }
+
+    fun setProgress(t: String) { miniText.text = t }
+
+    fun keepScreen(on: Boolean) {
+        lp.flags = if (on) lp.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        else lp.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+        update()
+    }
+
+    private fun update() { if (attached) try { wm.updateViewLayout(root, lp) } catch (_: Exception) { } }
+
+    fun show() {
+        if (attached) return
+        wm.addView(root, lp)
+        attached = true
+    }
+
+    fun destroy() {
+        cells.values.forEach { it.close() }
+        try { control.destroy() } catch (_: Exception) { }
+        if (attached) try { wm.removeView(root) } catch (_: Exception) { }
+        attached = false
+    }
+
+    // ------------------------------------------------------------------ 格子排版
+    fun cell(i: Int): CellView = cells.getOrPut(i) {
+        CellView(this, i).also { grid.addView(it, FrameLayout.LayoutParams(1, 1)) }
+    }
+
+    fun setLayout(c: Int, r: Int, gap: Int) {
+        cols = c.coerceIn(1, 6); rows = r.coerceIn(1, 6); gapDp = gap.coerceIn(0, 12)
+        layoutCells()
+    }
+
+    fun setFocus(i: Int) { focus = i; layoutCells() }
+
+    fun layoutCells() {
+        val w = if (mini) fullW else grid.width
+        val h = if (mini) fullH else grid.height
+        if (w <= 0 || h <= 0) return
+        if (!mini) { fullW = w; fullH = h }
+        val n = cols * rows
+        for (i in 0 until n) cell(i)
+        val g = dp(gapDp)
+        val cw = (w - g * (cols - 1)) / cols
+        val ch = (h - g * (rows - 1)) / rows
+        for ((i, c) in cells) {
+            val p = c.layoutParams as FrameLayout.LayoutParams
+            if (i >= n) { c.visibility = View.GONE; continue }
+            if (focus in 0 until n) {
+                if (i == focus) { p.width = w; p.height = h; p.leftMargin = 0; p.topMargin = 0; c.visibility = View.VISIBLE; c.bringToFront() }
+                else c.visibility = View.INVISIBLE
+            } else {
+                p.width = cw; p.height = ch
+                p.leftMargin = (i % cols) * (cw + g); p.topMargin = (i / cols) * (ch + g)
+                c.visibility = View.VISIBLE
+            }
+            c.layoutParams = p
+        }
+        svc.bridge.emit("layout", JSONObject().put("w", (cw / density).toInt()).put("h", (ch / density).toInt()))
+    }
+
+    // ------------------------------------------------------------------ 彈出視窗（Google 登入等）
+    fun showPopup(v: View, onClose: () -> Unit) {
+        popupHost.removeAllViews()
+        val box = LinearLayout(svc).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
+        val bar = TextView(svc).apply {
+            text = "✕ 關閉這個視窗"; setTextColor(Color.WHITE); textSize = 16f
+            setBackgroundColor(Color.parseColor("#111A2E")); gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), 0, dp(14), 0)
+            setOnClickListener { onClose(); hidePopup() }
+        }
+        box.addView(bar, LinearLayout.LayoutParams(-1, dp(44)))
+        (v.parent as? ViewGroup)?.removeView(v)
+        box.addView(v, LinearLayout.LayoutParams(-1, 0, 1f))
+        val m = dp(if (mini) 0 else 24)
+        popupHost.addView(box, FrameLayout.LayoutParams(-1, -1).apply { setMargins(m, m, m, m) })
+        popupHost.visibility = View.VISIBLE
+        if (mini) setMini(false)
+    }
+
+    fun hidePopup() { popupHost.removeAllViews(); popupHost.visibility = View.GONE }
+}
