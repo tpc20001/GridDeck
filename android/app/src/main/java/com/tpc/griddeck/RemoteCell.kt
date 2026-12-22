@@ -64,6 +64,7 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
     fun lock(on: Boolean) = send(CellHostService.LOCK) { putBoolean("on", on) }
     fun markers(json: String) = send(CellHostService.MARKERS) { putString("json", json) }
     fun hideMarkers() = send(CellHostService.HIDE_MARKERS)
+    fun zoom(z: Float) = send(CellHostService.ZOOM) { putFloat("z", z) }
     fun touch(action: Int, x: Float, y: Float, down: Long) =
         send(CellHostService.TOUCH) { putInt("action", action); putFloat("x", x); putFloat("y", y); putLong("down", down) }
 

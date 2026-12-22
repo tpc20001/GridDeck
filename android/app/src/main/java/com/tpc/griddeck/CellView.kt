@@ -47,6 +47,29 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     var taps = 0; private set
     var lastActivity = 0L; private set
     private var label = ""
+    /** 這一格網頁的縮放（1＝100%） */
+    var zoom = 1f; private set
+
+    fun setZoom(z: Float) {
+        zoom = z.coerceIn(0.3f, 3f)
+        remote?.zoom(zoom)
+        applyLocalZoom()
+    }
+
+    /** Android 內建核心：網頁用比較大／小的畫面排版，再縮放顯示 */
+    private fun applyLocalZoom() {
+        if (width <= 0) return
+        val p = holder.layoutParams as LayoutParams
+        p.width = (width / zoom).toInt(); p.height = (height / zoom).toInt()
+        holder.layoutParams = p
+        holder.pivotX = 0f; holder.pivotY = 0f
+        holder.scaleX = zoom; holder.scaleY = zoom
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        if (zoom != 1f) post { applyLocalZoom() }
+    }
     private var muted = false
 
     private val holder = FrameLayout(context)
@@ -126,6 +149,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
             val r = RemoteCell(this, ov.svc)
             remote = r
             r.open(prof, u, desk, label, taps)
+            if (zoom != 1f) r.zoom(zoom)
             placeholder.visibility = View.VISIBLE
             placeholder.text = if (label.isBlank()) "載入中…" else "$label\n載入中…"
             post { syncRemote() }
@@ -320,6 +344,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         val w = web ?: return false
         val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
         val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f })
+        if (zoom != 1f) { coords[0].x = x / zoom; coords[0].y = y / zoom }
         val ev = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         val ok = w.dispatchTouchEvent(ev)
         ev.recycle()

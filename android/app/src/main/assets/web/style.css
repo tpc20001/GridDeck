@@ -70,7 +70,7 @@ pre { background: #050A14; border: 1px solid var(--line); border-radius: 10px; p
 #modal.show { display: flex; }
 #modal .box { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; width: min(460px, 92vw); }
 #modal .box p { margin: 0 0 16px; line-height: 1.6; white-space: pre-wrap; }
-#modal .btns { display: flex; justify-content: flex-end; gap: 8px; }
+#modal .btns { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #0F3B37; color: #CCFBF1; border: 1px solid var(--accent);
   padding: 10px 16px; border-radius: 12px; display: none; z-index: 60; max-width: 90vw; }
 #toast.show { display: block; animation: fade .2s ease; }

@@ -5,7 +5,7 @@
 
 // ============================================================ 原生橋（在電腦瀏覽器打開時用假的，方便測試畫面）
 // 原生物件不能直接改它的方法，所以包一層：每個方法都轉呼叫原生；沒有原生（在電腦瀏覽器打開）就用假的
-const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','windowOpts','open','close','navigate','reload','label','count','mute',
+const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','windowOpts','zoom','open','close','navigate','reload','label','count','mute',
   'cellInfo','evalIn','deleteAccountData','run','stop','stopAll','pause','minGap','tapOnce','markers','hideMarkers','progress','running',
   'toast','log','logs','save','load','exportFile','importFile','openSettings','autoStart','openUrl','checkUpdate','applyUpdate','installApk','reloadUi','exit'];
 const FAKE = {
@@ -57,6 +57,7 @@ const DEF = {
   autoStart: false,    // 開機自動啟動
   schedule: { on: false, start: '', stop: '' },
   wasRunning: false,
+  zooms: {},           // 每一格網頁的縮放（格子編號 → 0.8 之類），像瀏覽器的 80%、125%
 };
 let S = load();
 
@@ -65,6 +66,7 @@ function load() {
   try { s = JSON.parse(N.load('state') || '{}'); } catch (e) { s = {}; }
   s = Object.assign(JSON.parse(JSON.stringify(DEF)), s);
   s.layout = Object.assign({}, DEF.layout, s.layout || {});
+  if (!s.zooms || typeof s.zooms !== 'object') s.zooms = {};
   s.schedule = Object.assign({}, DEF.schedule, s.schedule || {});
   if (!Array.isArray(s.accounts) || !s.accounts.length) s.accounts = [1, 2, 3, 4].map(i => newAccount(i));
   if (!Array.isArray(s.steps) || !s.steps.length) s.steps = JSON.parse(JSON.stringify(DEF.steps));
@@ -164,15 +166,33 @@ async function cellMenu(slot) {
   const isLive = live[slot] !== undefined;
   const opts = [['取消', '']];
   if (!isLive && a) opts.push(['開啟', 'open']);
+  opts.push([`🔍 縮放（${Math.round((+(S.zooms[slot] || 1)) * 100)}%）`, 'zoom']);
   if (isLive) opts.push([focused === slot ? '⤡ 還原' : '⤢ 放大', 'focus'], ['⟳ 重新整理', 'reload'], ['🔇 靜音／取消', 'mute'], ['✕ 關閉這格', 'close', 'danger']);
   const r = await ask(`${name}`, opts);
   if (r === 'open') openAcc(a);
+  if (r === 'zoom') zoomMenu(slot);
   if (r === 'focus') { focused = focused === slot ? -1 : slot; N.focus(focused); $('#bUnfocus').style.display = focused >= 0 ? '' : 'none'; }
   if (r === 'reload') N.reload(slot);
   if (r === 'mute') { cellMuted[slot] = !cellMuted[slot]; N.mute(slot, !!cellMuted[slot]); toast(cellMuted[slot] ? '已靜音' : '已取消靜音'); }
   if (r === 'close') { if (running && cur && slotOf(cur.a) === slot) { toast('這格正在點，先停止'); return; } closeSlot(slot); }
 }
 const cellMuted = {};
+
+/** 縮放：像瀏覽器那樣選幾 %，每一格自己記住；可以一直選，按「完成」才關 */
+const ZOOM_STEPS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
+async function zoomMenu(slot) {
+  for (;;) {
+    const cur = Math.round((+(S.zooms[slot] || 1)) * 100);
+    const btns = ZOOM_STEPS.map(z => [`${z === cur ? '✔ ' : ''}${z}%`, z, z === cur ? 'on' : '']);
+    btns.push(['全部格子都用這個', 'all']);
+    btns.push(['完成', 'done', 'primary']);
+    const r = await ask(`第 ${slot + 1} 格的縮放（現在 ${cur}%）`, btns);
+    if (!r || r === 'done') return;
+    if (r === 'all') { for (let i = 0; i < per(); i++) { S.zooms[i] = cur / 100; N.zoom(i, cur / 100); } save(); toast(`全部格子都是 ${cur}%`); continue; }
+    S.zooms[slot] = r / 100; save();
+    N.zoom(slot, r / 100);
+  }
+}
 
 /** 一直按返回到最後：問要縮成迷你浮窗，還是結束 GridDeck */
 let exitAsking = false;
@@ -194,8 +214,11 @@ function onCmd(c) {
 }
 
 // ============================================================ 版面、格子
+function applyZooms() { for (let i = 0; i < per(); i++) N.zoom(i, +(S.zooms[i] || 1)); }
+
 function applyLayout() {
   N.layout(S.layout.cols, S.layout.rows, S.layout.gap);
+  applyZooms();
   if (S.batch >= batches()) S.batch = 0;
   showBatch(S.batch, !S.memSave);
 }

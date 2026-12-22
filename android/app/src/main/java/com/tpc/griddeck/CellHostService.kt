@@ -61,6 +61,8 @@ open class CellHostService : Service() {
     private lateinit var shield: View
     private lateinit var popupBox: FrameLayout
     private var curW = 0; private var curH = 0; private var curScale = 1f
+    /** 這一格網頁的縮放（像瀏覽器的 80%、125%）：網頁本身用比較大／小的畫面排版，再縮放顯示 */
+    private var zoom = 1f
     private val density get() = resources.displayMetrics.density
     private fun dp(v: Number) = (v.toFloat() * density).toInt()
 
@@ -107,6 +109,7 @@ open class CellHostService : Service() {
             HIDE_MARKERS -> if (root != null) markerLayer.removeAllViews()
             LOCK -> if (root != null) shield.visibility = if (b.getBoolean("on")) View.VISIBLE else View.GONE
             EVAL -> evalInfo(b.getString("id") ?: "")
+            ZOOM -> { zoom = b.getFloat("z", 1f).coerceIn(0.3f, 3f); applyZoom() }
             QUIT -> quit()
         }
     }
@@ -243,6 +246,7 @@ open class CellHostService : Service() {
             content.layoutParams = (content.layoutParams as FrameLayout.LayoutParams).apply { width = w; height = h }
         }
         curScale = scale
+        applyZoom()
         content.pivotX = 0f; content.pivotY = 0f
         content.scaleX = scale; content.scaleY = scale
         lp.x = x; lp.y = y
@@ -253,6 +257,15 @@ open class CellHostService : Service() {
         f = if (visible && focusable) f and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv() else f or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         lp.flags = f
         try { wm.updateViewLayout(r, lp) } catch (_: Exception) { }
+    }
+
+    private fun applyZoom() {
+        if (root == null || curW <= 0) return
+        val lp2 = holder.layoutParams as FrameLayout.LayoutParams
+        lp2.width = (curW / zoom).toInt(); lp2.height = (curH / zoom).toInt()
+        holder.layoutParams = lp2
+        holder.pivotX = 0f; holder.pivotY = 0f
+        holder.scaleX = zoom; holder.scaleY = zoom
     }
 
     private fun setLabel(t: String) {
@@ -271,7 +284,8 @@ open class CellHostService : Service() {
     private fun touch(action: Int, x: Float, y: Float, down: Long) {
         val v = page?.view ?: return
         val props = arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = MotionEvent.TOOL_TYPE_FINGER })
-        val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 1f; size = 1f })
+        // 格子上的位置 → 網頁畫面上的位置（有縮放的話要換算）
+        val coords = arrayOf(MotionEvent.PointerCoords().apply { this.x = x / zoom; this.y = y / zoom; pressure = 1f; size = 1f })
         val ev = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, props, coords, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
         v.dispatchTouchEvent(ev)
         ev.recycle()
@@ -347,7 +361,7 @@ open class CellHostService : Service() {
 
     companion object {
         const val OPEN = 1; const val NAV = 2; const val RELOAD = 3; const val LAYOUT = 4; const val LABEL = 5; const val COUNT = 6
-        const val TOUCH = 7; const val MARKERS = 8; const val HIDE_MARKERS = 9; const val LOCK = 10; const val EVAL = 11; const val QUIT = 12
+        const val TOUCH = 7; const val MARKERS = 8; const val HIDE_MARKERS = 9; const val LOCK = 10; const val EVAL = 11; const val QUIT = 12; const val ZOOM = 13
         const val R_START = 101; const val R_PAGE = 102; const val R_ACT = 103; const val R_MENU = 104; const val R_BACK = 105
         const val R_MARKER = 106; const val R_EVAL = 107; const val R_GONE = 108
     }

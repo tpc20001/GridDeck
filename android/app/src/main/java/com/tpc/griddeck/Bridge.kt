@@ -92,6 +92,8 @@ class Bridge(private val svc: GridService) {
     @JavascriptInterface fun reload(slot: Int) = ui { ov.cells[slot]?.reload() }
     @JavascriptInterface fun label(slot: Int, text: String) = ui { ov.cell(slot).setLabel(text) }
     @JavascriptInterface fun count(slot: Int, n: Int) = ui { ov.cell(slot).setCount(n) }
+    /** 這一格網頁的縮放（1.0＝100%） */
+    @JavascriptInterface fun zoom(slot: Int, z: Double) = ui { ov.cell(slot).setZoom(z.toFloat()) }
     @JavascriptInterface fun mute(slot: Int, on: Boolean) = ui { ov.cells[slot]?.setMuted(on) }
 
     @JavascriptInterface
