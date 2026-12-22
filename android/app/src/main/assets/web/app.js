@@ -419,7 +419,9 @@ function updateProgress(force) {
   const st = S.steps.filter(s => s.enabled)[cur.step];
   const who = cur.together ? `這一批 ${cur.n} 個帳號` : `${cur.a.label}（${cur.k + 1}/${cur.n}）`;
   const t = `${paused ? '⏸ 暫停中｜' : ''}第 ${cur.cyc}${S.cycles > 0 ? '/' + S.cycles : ''} 圈｜第 ${cur.b + 1} 批｜${who}｜第 ${cur.round || 1}/${S.rounds} 輪｜${st ? (st.name || '步驟 ' + (cur.step + 1)) : ''}｜預計還要 ${fmtSec(remaining())}`;
-  setStatus(t); N.progress(t);
+  setStatus(t);
+  // 迷你浮窗、通知列：分兩行比較好讀
+  N.progress(`${paused ? '⏸ ' : ''}${who}｜第 ${cur.round || 1}/${S.rounds} 輪｜${st ? (st.name || '步驟 ' + (cur.step + 1)) : ''}\n第 ${cur.cyc}${S.cycles > 0 ? '/' + S.cycles : ''} 圈・第 ${cur.b + 1}/${batches()} 批｜還要約 ${fmtSec(remaining())}`);
 }
 function setStatus(t) { $('#status').innerHTML = esc(t).replace(/^(.*?)｜/, '<b>$1</b>｜'); }
 

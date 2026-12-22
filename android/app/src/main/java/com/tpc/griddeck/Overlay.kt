@@ -63,7 +63,7 @@ class Overlay(val svc: GridService) {
     private var barDp = 52
     private var miniScale = App.prefs().getFloat("miniScale", 0.32f)
     private var fullW = 0; private var fullH = 0
-    private val miniBarDp = 40
+    private val miniBarDp = 52
     private var attached = false
     private var locked = false
     private var cellW = 0; private var cellH = 0
@@ -152,8 +152,9 @@ class Overlay(val svc: GridService) {
         miniBar.setBackgroundColor(Color.parseColor("#111A2E"))
         miniBar.setPadding(dp(8), 0, dp(4), 0)
         miniText.setTextColor(Color.WHITE)
-        miniText.textSize = 12f
-        miniText.maxLines = 1
+        miniText.textSize = 11f
+        miniText.maxLines = 3
+        miniText.setLineSpacing(0f, 0.95f)
         miniText.ellipsize = TextUtils.TruncateAt.END
         miniText.text = "GridDeck"
         miniBar.addView(miniText, LinearLayout.LayoutParams(0, -1, 1f).apply { }.also { miniText.gravity = Gravity.CENTER_VERTICAL })
