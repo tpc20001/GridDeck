@@ -45,6 +45,7 @@ class Bridge(private val svc: GridService) {
             .put("android", Build.VERSION.RELEASE)
             .put("model", Build.MANUFACTURER + " " + Build.MODEL)
             .put("ua", CellView.DESKTOP_UA)
+            .put("engine", CellView.engine())
             .toString()
     }
 
@@ -53,7 +54,7 @@ class Bridge(private val svc: GridService) {
         val am = svc.getSystemService(ActivityManager::class.java)
         val mi = ActivityManager.MemoryInfo(); am.getMemoryInfo(mi)
         var live = 0
-        ov.cells.values.forEach { if (it.web != null) live++ }
+        ov.cells.values.forEach { if (it.live) live++ }
         return JSONObject()
             .put("totalMB", mi.totalMem / 1048576).put("availMB", mi.availMem / 1048576)
             .put("low", mi.lowMemory).put("thresholdMB", mi.threshold / 1048576)
@@ -79,6 +80,8 @@ class Bridge(private val svc: GridService) {
     @JavascriptInterface fun expand(on: Boolean) = ui { ov.expand(on) }
     @JavascriptInterface fun bar(dp: Int) = ui { ov.setBar(dp) }
     @JavascriptInterface fun lock(on: Boolean) = ui { ov.lock(on) }
+    /** 網頁核心：gecko（Firefox，預設）或 webview（Android 內建）。之後新開的格子才會用新的 */
+    @JavascriptInterface fun engine(name: String) { App.prefs().edit().putString("engine", if (name == "webview") "webview" else "gecko").apply() }
 
     // ---------------------------------------------------------------- 格子
     @JavascriptInterface fun open(slot: Int, profile: String, url: String, desktop: Boolean) = ui { ov.cell(slot).open(profile, url, desktop) }
@@ -93,7 +96,7 @@ class Bridge(private val svc: GridService) {
     fun cellInfo(): String {
         val arr = JSONArray()
         for ((i, c) in ov.cells.toSortedMap()) {
-            arr.put(JSONObject().put("slot", i).put("live", c.web != null).put("ready", c.ready)
+            arr.put(JSONObject().put("slot", i).put("live", c.live).put("ready", c.ready)
                 .put("profile", c.profile).put("taps", c.taps).put("running", svc.engine.running(i))
                 .put("idleSec", if (c.lastActivity == 0L) -1 else (android.os.SystemClock.uptimeMillis() - c.lastActivity) / 1000))
         }

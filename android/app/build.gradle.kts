@@ -20,6 +20,8 @@ android {
         versionCode = vp[0] * 10000 + vp[1] * 100 + vp[2]
         versionName = ver
         buildConfigField("int", "SHELL", shellLevel.toString())
+        // 平板都是 64 位元 ARM；只放這一種，APK 才不會太大
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
 
     buildFeatures { buildConfig = true }
@@ -53,4 +55,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("org.mozilla.geckoview:geckoview:162.0.20261218144139")
 }

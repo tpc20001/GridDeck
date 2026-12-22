@@ -5,7 +5,7 @@
 
 // ============================================================ 原生橋（在電腦瀏覽器打開時用假的，方便測試畫面）
 // 原生物件不能直接改它的方法，所以包一層：每個方法都轉呼叫原生；沒有原生（在電腦瀏覽器打開）就用假的
-const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','open','close','navigate','reload','label','count','mute',
+const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','open','close','navigate','reload','label','count','mute',
   'cellInfo','evalIn','deleteAccountData','run','stop','stopAll','pause','minGap','tapOnce','markers','hideMarkers','progress','running',
   'toast','log','logs','save','load','exportFile','importFile','openSettings','autoStart','openUrl','checkUpdate','applyUpdate','reloadUi','exit'];
 const FAKE = {
@@ -34,6 +34,7 @@ const DEF = {
   accounts: [],
   url: '', urls: [],
   desktop: true, muted: false,
+  engine: 'gecko',     // 網頁核心：gecko＝Firefox（Google 可以登入）、webview＝Android 內建
   steps: [{ name: '連點', mode: 'repeat', dx: 160, dy: 160, dx2: 160, dy2: 300, count: 300, interval: 0.08, hold: 1, pre: 0, post: 0, enabled: true }],
   mode: 'turn',        // turn＝一格一輪、deal＝發牌、all＝同時
   rounds: 1,           // 每個帳號每次輪到跑幾輪
@@ -574,6 +575,7 @@ const AFTER = {
   est: () => { const el = $('#est'); if (el) el.innerHTML = estHtml(); },
   autoStart: () => N.autoStart(!!S.autoStart),
   desktop: () => toast('之後開的格子會用' + (S.desktop ? '電腦版' : '手機版') + '網頁'),
+  engine: () => { N.engine(S.engine); toast('之後開的格子會用' + (S.engine === 'webview' ? 'Android 內建' : 'Firefox') + '核心'); },
 };
 const num = (path, label, step = 'any', after = 'est') =>
   `<label class="field"><span>${label}</span><input type="number" inputmode="decimal" step="${step}" data-set="${path}" data-after="${after}" value="${esc(getPath(path))}"></label>`;
@@ -652,7 +654,10 @@ const VIEWS = {
       <div class="row"><input id="curUrl" value="${esc(S.url)}" placeholder="https://..."><button id="applyUrl" class="primary">套用到全部格子</button></div>
       <div class="hint">所有帳號都開這個網址。改了按「套用」，開著的格子會一起換過去。</div>
       ${sw('desktop', '電腦版網頁（建議打開）', '跟 Chrome 的「要求電腦版網站」一樣，網頁才不會一直叫你下載 App。改了之後新開的格子才會生效。', 'desktop')}
-      ${sw('muted', '全部靜音', '')}
+      ${sw('muted', '全部靜音', '（Android 內建核心才有效）')}
+      <h3>網頁核心</h3>
+      <div class="row">${seg('engine', [['gecko', '🦊 Firefox（推薦）'], ['webview', 'Android 內建']], 'engine')}</div>
+      <div class="hint">Google 不讓「Android 內建」核心登入，所以預設用 Firefox 核心。改了之後，新開的格子才會用新的核心（可以按格子左上角編號→關閉，再開一次）。</div>
       <h3>常用網址</h3>
       <div class="card"><table>${list || '<tr><td class="hint">還沒有。按下面新增。</td></tr>'}</table>
       <div class="row"><button id="addUrl">＋ 新增</button><button id="addCur">＋ 把目前網址加進來</button></div></div>
@@ -906,6 +911,7 @@ async function doImport(text) {
 // ============================================================ 啟動
 function boot() {
   N.bar(52);
+  N.engine(S.engine || 'gecko');
   applyLayout();
   refreshBar();
   refreshMem();
