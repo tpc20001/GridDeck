@@ -5,7 +5,7 @@
 
 // ============================================================ 原生橋（在電腦瀏覽器打開時用假的，方便測試畫面）
 // 原生物件不能直接改它的方法，所以包一層：每個方法都轉呼叫原生；沒有原生（在電腦瀏覽器打開）就用假的
-const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','open','close','navigate','reload','label','count','mute',
+const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','windowOpts','open','close','navigate','reload','label','count','mute',
   'cellInfo','evalIn','deleteAccountData','run','stop','stopAll','pause','minGap','tapOnce','markers','hideMarkers','progress','running',
   'toast','log','logs','save','load','exportFile','importFile','openSettings','autoStart','openUrl','checkUpdate','applyUpdate','installApk','reloadUi','exit'];
 const FAKE = {

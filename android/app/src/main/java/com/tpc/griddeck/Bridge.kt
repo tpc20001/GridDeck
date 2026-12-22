@@ -80,6 +80,8 @@ class Bridge(private val svc: GridService) {
     @JavascriptInterface fun expand(on: Boolean) = ui { ov.expand(on) }
     @JavascriptInterface fun bar(dp: Int) = ui { ov.setBar(dp) }
     @JavascriptInterface fun lock(on: Boolean) = ui { ov.lock(on) }
+    /** 外觀設定（上下留白、底色），讓之後的外觀調整可以熱更新 */
+    @JavascriptInterface fun windowOpts(json: String) = ui { ov.windowOpts(JSONObject(json)) }
     /** 網頁核心：gecko（Firefox，預設）或 webview（Android 內建）。之後新開的格子才會用新的 */
     @JavascriptInterface fun engine(name: String) { App.prefs().edit().putString("engine", if (name == "webview") "webview" else "gecko").apply() }
 

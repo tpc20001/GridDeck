@@ -109,6 +109,11 @@ class GridService : Service() {
         overlay.keepScreen(on && keepScreen)
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (started) main.postDelayed({ overlay.onRotate() }, 300)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)

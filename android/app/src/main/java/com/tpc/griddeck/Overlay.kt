@@ -92,15 +92,28 @@ class Overlay(val svc: GridService) {
         return if (id > 0) svc.resources.getDimensionPixelSize(id) else 0
     }
 
+    // 介面（網頁套件）可以調的外觀設定，之後改這些不用重裝 App：上下留白（-1＝自動）、底色
+    private var padTopOverride = -1
+    private var padBottomOverride = -1
+
+    fun windowOpts(j: JSONObject) {
+        padTopOverride = j.optInt("padTop", padTopOverride)
+        padBottomOverride = j.optInt("padBottom", padBottomOverride)
+        if (j.has("bg")) try { (root.background as? GradientDrawable)?.setColor(Color.parseColor(j.getString("bg"))) } catch (_: Exception) { }
+        applyMode()
+    }
+
     private fun applyPadding() {
-        if (mini) root.setPadding(0, 0, 0, 0) else root.setPadding(0, insetTop, 0, insetBottom)
+        val t = if (padTopOverride >= 0) dp(padTopOverride) else insetTop
+        val b = if (padBottomOverride >= 0) dp(padBottomOverride) else insetBottom
+        if (mini) root.setPadding(0, 0, 0, 0) else root.setPadding(0, t, 0, b)
     }
     private var cellW = 0; private var cellH = 0
 
     private val lp = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.TRANSLUCENT
     ).apply {
         gravity = Gravity.TOP or Gravity.START
@@ -108,7 +121,6 @@ class Overlay(val svc: GridService) {
     }
 
     init {
-        root.setBackgroundColor(Color.parseColor("#0B1220"))
         grid.setBackgroundColor(Color.BLACK)
         root.addView(grid, FrameLayout.LayoutParams(-1, -1).apply { topMargin = dp(barDp) })
 
@@ -210,7 +222,7 @@ class Overlay(val svc: GridService) {
         btn("＋") { resizeMini(0.04f) }
         btn("⤢") { setMini(false) }
         miniBar.setOnTouchListener(dragger())
-        val bg = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.parseColor("#0B1220")) }
+        val bg = GradientDrawable().apply { cornerRadius = dp(10).toFloat(); setColor(Color.BLACK) }
         root.background = bg
     }
 
@@ -264,7 +276,9 @@ class Overlay(val svc: GridService) {
             shield.visibility = if (locked) View.VISIBLE else View.GONE
             grid.scaleX = 1f; grid.scaleY = 1f
             glp.width = -1; glp.height = -1; glp.topMargin = dp(barDp)
-            lp.width = WindowManager.LayoutParams.MATCH_PARENT; lp.height = WindowManager.LayoutParams.MATCH_PARENT
+            // 全螢幕：蓋到整個螢幕（連下面按鍵列後面也是深色底），內容再用 padding 避開狀態列和按鍵列
+            val full = fullScreenSize()
+            lp.width = full.first; lp.height = full.second
             lp.x = 0; lp.y = 0
             lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
             root.clipToOutline = false
@@ -280,6 +294,19 @@ class Overlay(val svc: GridService) {
     }
 
     fun setProgress(t: String) { miniText.text = t }
+
+    private fun fullScreenSize(): Pair<Int, Int> {
+        return if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val b = wm.currentWindowMetrics.bounds; Pair(b.width(), b.height())
+        } else {
+            val m = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
+            Pair(m.widthPixels, m.heightPixels)
+        }
+    }
+
+    /** 轉橫、轉直時重新蓋滿整個螢幕 */
+    fun onRotate() { if (!mini) applyMode() }
 
     /** 跑自動點擊時鎖住格子：手碰到也不會干擾（暫停／介入時解開） */
     fun lock(on: Boolean) {
