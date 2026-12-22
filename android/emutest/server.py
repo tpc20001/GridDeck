@@ -8,8 +8,8 @@ function send(o){fetch('/ev',{method:'POST',body:JSON.stringify(o)})}
 c.addEventListener('pointerdown',e=>{n++;last={x:e.clientX,y:e.clientY,t:e.isTrusted}});
 function d(t){f++;x.fillStyle='hsl('+(ID%360)+' 60% 30%)';x.fillRect(0,0,c.width,c.height);
 x.fillStyle='#fff';x.font='48px sans-serif';x.fillText('ID '+ID+' hits '+n,20,c.height/2);
-x.beginPath();x.arc(c.width/2+Math.sin(t/400)*100,c.height*.7,20,0,7);x.fill();if(last.x){x.fillStyle='red';x.fillRect(last.x-8,last.y-8,16,16)}requestAnimationFrame(d)}
-requestAnimationFrame(d);let pf=0;setInterval(()=>{send({hits:n,fps:(f-pf)/5,w:innerWidth,h:innerHeight,last,ua:navigator.userAgent.slice(0,60)});pf=f},5000);
+x.beginPath();x.arc(c.width/2+Math.sin(t/400)*100,c.height*.7,20,0,7);x.fill();if(last.x){x.fillStyle='red';x.fillRect(last.x-8,last.y-8,16,16)}}
+setInterval(()=>requestAnimationFrame(d),200);let pf=0;setInterval(()=>{send({hits:n,fps:(f-pf)/5,w:innerWidth,h:innerHeight,last,ua:navigator.userAgent.slice(0,60)});pf=f},5000);
 </script>"""
 class H(http.server.BaseHTTPRequestHandler):
     def cid(self):
@@ -17,7 +17,7 @@ class H(http.server.BaseHTTPRequestHandler):
         return (k['gid'].value, False) if 'gid' in k else (str(random.randint(1000, 9999)), True)
     def do_GET(self):
         if self.path != '/': self.send_response(404); self.end_headers(); return
-        i, new = self.cid(); b = PAGE.replace("ID", i).encode()
+        i, new = self.cid(); b = PAGE.replace('ID+', '%s+' % i).replace('(ID%', '(%s%%' % i).encode()
         print(time.strftime('%T'), 'LOAD', i, 'new' if new else 'returning', flush=True)
         self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Set-Cookie', f'gid={i}; Max-Age=31536000')
         self.end_headers(); self.wfile.write(b)

@@ -125,6 +125,7 @@ open class CellHostService : Service() {
                 runtime = GeckoRuntime.create(applicationContext, GeckoRuntimeSettings.Builder()
                     .arguments(arrayOf("-profile", dir.absolutePath))
                     .consoleOutput(false)
+                    .doubleTapZoomingEnabled(false)   // 連點會被當成「雙擊放大」，畫面跑掉、點的位置就偏了
                     .build())
             } catch (e: Throwable) {
                 log("Firefox 核心開不起來：${e.javaClass.simpleName} ${e.message}")

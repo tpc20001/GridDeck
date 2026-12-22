@@ -3,6 +3,7 @@
 P=com.tpc.griddeck; O=out; mkdir -p $O
 python3 android/emutest/server.py > $O/server.log 2>&1 &
 adb root; sleep 5; adb wait-for-device
+adb shell wm size 1280x800; adb shell wm density 160
 adb logcat -G 16M; adb logcat -c
 adb install -r -g android/app/build/outputs/apk/release/app-release.apk
 adb shell appops set $P SYSTEM_ALERT_WINDOW allow
@@ -35,24 +36,33 @@ start() { adb shell am start -W -a android.intent.action.MAIN -c android.intent.
 stopapp() { adb shell am force-stop $P; sleep 3; }
 
 echo "##### 1 四格同時打開 90 秒"
-putstate all 1 '{"1":1.5}' 0; start; for i in 1 2 3; do sleep 30; shot open$i; done; info open 60
+putstate all 1 '{"0":1.5}' 0; start; for i in 1 2 3; do sleep 30; shot open$i; done; info open 60
 echo "##### 2 關掉重開，登入要還在；同時點 100 下"
 stopapp; echo "--RESTART--" >> $O/server.log
-putstate all 1 '{"1":1.5}' 1; start; sleep 75; shot all; info all
+putstate all 1 '{"0":1.5}' 1; start; sleep 75; shot all; info all
 echo "##### 3 一格一輪"
 stopapp; echo "--TURN--" >> $O/server.log
-putstate turn 1 '{"1":1.5}' 1; start; sleep 90; shot turn; info turn
-echo "##### 4 主控列按得到嗎（先點一格讓它拿到焦點，再按設定）、返回、主畫面鍵"
-W=$(adb shell wm size | grep -o '[0-9]*x[0-9]*' | tail -1); echo size $W; adb shell wm density
-adb shell dumpsys window windows | grep -E "Window #|mFrame|frame=|flags|fl=" | grep -A3 $P | head -60
-adb shell input tap 400 500; sleep 2; shot tapcell
+putstate turn 1 '{"0":1.5}' 1; start; sleep 90; shot turn; info turn
+echo "##### 4 執行中直接按上方的暫停、再按設定"
+stopapp; echo "--TAP--" >> $O/server.log
+putstate all 5 '{"0":1.5}' 1; start; sleep 50
+adb shell input tap 960 250; sleep 3; shot cellmenu; adb shell input keyevent BACK; sleep 3
+adb shell input tap 230 50; sleep 4; shot paused
+adb shell input tap 794 50; sleep 4; shot settings
 adb shell input keyevent BACK; sleep 3; shot back
-adb shell input keyevent BACK; sleep 2
-adb shell input keyevent HOME; sleep 4; shot home
+adb shell input keyevent HOME; sleep 6; shot home
 info end 40
 echo "##### 結束原因"; adb shell dumpsys activity exit-info $P | grep -E "reason=|process=|description" | head -60
 adb logcat -d > $O/logcat.txt
 echo "BUSY 次數: $(grep -c 'belongs to a different GeckoRuntime' $O/logcat.txt)"
-grep -E "FATAL|AndroidRuntime|Too many Binders|Excessive|has died|tombstone" $O/logcat.txt | grep -v "Calling main entry\|VM exiting\|START com.android" | head -40
-echo "##### 網站收到的"; grep -E "LOAD|--" $O/server.log; grep EV $O/server.log | tail -30
+grep -E "GPU process|FATAL|AndroidRuntime|Too many Binders|Excessive|has died|tombstone" $O/logcat.txt | grep -v "CCTFlat\|tombstoned:\|Calling main entry\|VM exiting\|START com.android" | head -40
+echo "##### 沒回應紀錄"; for f in $(adb shell ls -t /data/anr | tr -d '\r' | head -4); do echo "-- $f"; adb shell "grep -E '^(Subject|Cmd line)' /data/anr/$f | head -3; grep -A14 '\"main\" prio' /data/anr/$f | head -16"; done
+echo "##### 網站收到的"; grep -E "LOAD|--" $O/server.log; python3 - $O/server.log <<'PY'
+import sys
+l={}
+for x in open(sys.argv[1]):
+    if x.startswith('--'): print(*l.values(),x,sep='\n'); l={}
+    elif ' EV ' in x: l[x.split()[2]]=x.strip()[:200]
+print(*l.values(),sep='\n')
+PY
 exit 0
