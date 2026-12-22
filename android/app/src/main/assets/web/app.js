@@ -152,7 +152,8 @@ window.onNative = function (type, d) {
     case 'step': if (cur) { cur.step = d.step; updateProgress(false); } break;
     case 'marker': onMarker(d); break;
     case 'cmd': onCmd(d.cmd); break;
-    case 'lowmem': onLowMem(); break;
+    case 'lowmem': onLowMem(d.level >= 15); break;
+    case 'gaveup': ready[d.slot] = false; delete live[d.slot]; toast(`第 ${d.slot + 1} 格一直被系統關掉，先停下來`); break;
     case 'update': onUpdateInfo(d); break;
     case 'updated': toast(d.msg); break;
     case 'apkprog': { const el = $('#uOut'); if (el) el.textContent = `下載新版 App 中… ${d.pct}%`; else if (d.pct % 20 === 0) N.progress(`下載新版 App ${d.pct}%`); break; }
@@ -234,7 +235,14 @@ function onCmd(c) {
 // ============================================================ 版面、格子
 function applyZooms() { for (let i = 0; i < per(); i++) N.zoom(i, +(S.zooms[i] || 1)); }
 
+const MAX_CELLS = 12;
+function fixLayout(keep) {   // 一次最多 12 格：超過就把另一邊縮小
+  const l = S.layout, other = keep === 'cols' ? 'rows' : 'cols';
+  if (l.cols * l.rows > MAX_CELLS) { l[other] = Math.floor(MAX_CELLS / l[keep]); toast(`一次最多 ${MAX_CELLS} 格，改成橫 ${l.cols} × 直 ${l.rows}`); }
+}
 function applyLayout() {
+  fixLayout(S.layout.cols > S.layout.rows ? 'cols' : 'rows');
+  const n = per(); Object.keys(live).forEach(k => { if (+k >= n || (accOfBatch(S.batch)[+k] || {}).id !== live[k]) closeSlot(+k); });
   N.layout(S.layout.cols, S.layout.rows, S.layout.gap);
   applyZooms();
   if (S.batch >= batches()) S.batch = 0;
@@ -328,10 +336,14 @@ function addTaps(a, n) {
 
 /** 這一步在某一格的位置：那一格自己調過就用自己的，不然用共用的 */
 const posOf = (s, slot) => Object.assign({ dx: +s.dx, dy: +s.dy, dx2: +s.dx2, dy2: +s.dy2 }, (s.per && s.per[slot]) || {});
+/** 位置是照設定當時的格子大小（S.posRef）存的；換排法、格子變大變小時照比例換算 */
+const kx = () => (S.posRef ? cellDp.w / S.posRef.w : 1), ky = () => (S.posRef ? cellDp.h / S.posRef.h : 1);
+const r1 = (v) => Math.round(v * 10) / 10;
+const posNow = (s, slot) => { const p = posOf(s, slot); return { dx: r1(p.dx * kx()), dy: r1(p.dy * ky()), dx2: r1(p.dx2 * kx()), dy2: r1(p.dy2 * ky()) }; };
 
 function jobSpec(slot, tag) {
   return JSON.stringify({ slot, tag, rounds: S.rounds, roundGap: S.roundGap, jitter: S.jitter,
-    steps: S.steps.filter(s => s.enabled).map(s => { const o = Object.assign({}, s, posOf(s, slot)); delete o.per; return o; }) });
+    steps: S.steps.filter(s => s.enabled).map(s => { const o = Object.assign({}, s, posNow(s, slot)); delete o.per; return o; }) });
 }
 
 async function runJob(a, slot) {
@@ -537,15 +549,24 @@ function refreshMem() {
     const el = $('#memChip');
     el.textContent = `可用 ${(m.availMB / 1024).toFixed(1)}／${(m.totalMB / 1024).toFixed(0)} GB｜開著 ${m.live} 格`;
     el.style.color = m.low || m.availMB < 1200 ? '#F43F5E' : m.availMB < 2500 ? '#F59E0B' : '';
-    if ((m.low || m.availMB < 900) && running) onLowMem();
+    if ((m.low || m.availMB < 900) && running) onLowMem(m.low);
   } catch (e) {}
 }
-function onLowMem() {
-  // 記憶體不夠：把沒在點、也不是下一個的格子關掉
+let lowMemAt = 0;
+function onLowMem(critical) {
   const keep = cur ? slotOf(cur.a) : -1;
-  let n = 0;
-  Object.keys(live).forEach(s => { if (+s !== keep) { closeSlot(+s); n++; } });
-  if (n) log(`記憶體偏低，關掉 ${n} 格閒置的`);
+  if (S.memSave && running && !cur?.together) {
+    // 省記憶體模式：把沒在點的格子關掉
+    let n = 0;
+    Object.keys(live).forEach(s => { if (+s !== keep) { closeSlot(+s); n++; } });
+    if (n) log(`記憶體偏低，關掉 ${n} 格閒置的`);
+    return;
+  }
+  // 要全部開著的話不要亂關（以前會整批關掉）；只提醒
+  if (!critical || Date.now() - lowMemAt < 120000) return;
+  lowMemAt = Date.now();
+  log('記憶體快不夠了');
+  toast('平板記憶體快不夠了，開少幾格會比較穩');
 }
 
 // 卡住偵測：開著、但很久沒載入完成 → 重新載入
@@ -571,7 +592,7 @@ let posOn = false, posEach = false;
 function markerList(slot) {   // 圓點編號 → 哪一步、是不是滑動終點
   const r = [];
   S.steps.forEach((s, i) => {
-    const p = posOf(s, slot); const own = s.per && s.per[slot];
+    const p = posNow(s, slot); const own = s.per && s.per[slot];
     r.push({ s, a: 'dx', b: 'dy', dx: p.dx, dy: p.dy, name: String(i + 1), color: own ? '#F59E0B' : '' });
     if (s.mode === 'swipe') r.push({ s, a: 'dx2', b: 'dy2', dx: p.dx2, dy: p.dy2, name: (i + 1) + '′', color: '' });
   });
@@ -589,18 +610,19 @@ function togglePos() {
   if (posOn) { N.hideMarkers(); posOn = false; refreshPos(); saveNow(); refreshBar(); toast('位置已存好'); return; }
   if (running && !paused) { toast('先按「⏸ 暫停」再設定位置'); return; }
   if (!Object.keys(live).length) { const a = accOfBatch(S.batch)[0]; if (a) openAcc(a); }
+  if (focused >= 0) $('#bUnfocus').onclick();
   closePanel();
   posOn = true; posEach = false; refreshPos(); drawMarkers();
   toast('按住圓點往旁邊拉開約 2 公分，圓點就會隔著距離跟著手指走');
 }
 function onMarker(d) {
   const m = markerList(d.slot)[d.i]; if (!m) return;
-  const s = m.s, mx = d.dx - m.dx, my = d.dy - m.dy;
+  const X = d.dx / kx(), Y = d.dy / ky();
+  const s = m.s, mx = X - m.dx / kx(), my = Y - m.dy / ky();
   if (posEach) {
     s.per = s.per || {};
-    s.per[d.slot] = Object.assign(posOf(s, d.slot), { [m.a]: d.dx, [m.b]: d.dy });
+    s.per[d.slot] = Object.assign(posOf(s, d.slot), { [m.a]: r1(X), [m.b]: r1(Y) });
   } else {
-    const r1 = (v) => Math.round(v * 10) / 10;
     s[m.a] = r1(+s[m.a] + mx); s[m.b] = r1(+s[m.b] + my);
     Object.values(s.per || {}).forEach(p => { p[m.a] = r1(p[m.a] + mx); p[m.b] = r1(p[m.b] + my); });
   }
@@ -668,7 +690,7 @@ function bindCommon(root) {
   });
 }
 const AFTER = {
-  layout: () => { applyLayout(); },
+  layout: () => { applyLayout(); refreshBar(); if (lastTab === 'urls') render('urls'); },
   est: () => { const el = $('#est'); if (el) el.innerHTML = estHtml(); },
   autoStart: () => N.autoStart(!!S.autoStart),
   desktop: () => toast('之後開的格子會用' + (S.desktop ? '電腦版' : '手機版') + '網頁'),
@@ -760,7 +782,9 @@ const VIEWS = {
       <div class="card"><table>${list || '<tr><td class="hint">還沒有。按下面新增。</td></tr>'}</table>
       <div class="row"><button id="addUrl">＋ 新增</button><button id="addCur">＋ 把目前網址加進來</button></div></div>
       <h3>排版（一次顯示幾格）</h3>
-      <div class="row"><label>欄 × 列</label>${seg('layout.cols', [[1, '1 欄'], [2, '2 欄'], [3, '3 欄']], 'layout', true)}${seg('layout.rows', [[1, '1 列'], [2, '2 列'], [3, '3 列']], 'layout', true)}</div>
+      <div class="row"><label>常用排法</label>${[[2, 2], [3, 2], [2, 3], [4, 2], [2, 4], [3, 3], [5, 2], [2, 5], [4, 3], [3, 4], [6, 2], [2, 6]].map(([c, r]) => `<button data-grid="${c}x${r}" class="${S.layout.cols === c && S.layout.rows === r ? 'on' : ''}">${c}×${r}（${c * r} 格）</button>`).join('')}</div>
+      <div class="hint">前面的數字是橫的幾格，後面是直的幾格：5×2 ＝ 橫 5 格、直 2 排。一次最多 12 格；格子越多越吃記憶體。</div>
+      <div class="row"><label>橫的幾格</label>${seg('layout.cols', [1, 2, 3, 4, 5, 6].map(n => [n, String(n)]), 'layout', true)}<label>直的幾排</label>${seg('layout.rows', [1, 2, 3, 4, 5, 6].map(n => [n, String(n)]), 'layout', true)}</div>
       <div class="row"><label>格子間距</label>${seg('layout.gap', [[0, '0'], [2, '2'], [4, '4'], [8, '8']], 'layout', true)}</div>
       <div class="hint">現在每批 ${per()} 個帳號。橫拿、直拿都會自動重新排。</div>`;
   },
@@ -916,6 +940,7 @@ const BIND = {
     $('#addStep').onclick = () => { S.steps.push({ name: '', mode: 'click', dx: 160, dy: 160, dx2: 160, dy2: 300, count: 10, interval: 0.1, hold: 1, pre: 0, post: 0.5, enabled: true }); save(); render('click'); };
   },
   urls(root) {
+    root.querySelectorAll('button[data-grid]').forEach(b => b.onclick = () => { const [c, r] = b.dataset.grid.split('x').map(Number); S.layout.cols = c; S.layout.rows = r; save(); applyLayout(); refreshBar(); render('urls'); });
     $('#applyUrl').onclick = () => {
       S.url = $('#curUrl').value.trim(); save();
       applyUrlAll();
@@ -989,7 +1014,7 @@ N.run = function (spec) {
 const _tap = N.tapOnce.bind(N);
 N.tapOnce = (slot, dx, dy) => _tap(slot, dx < 0 ? cellDp.w / 2 : dx, dy < 0 ? cellDp.h / 2 : dy);
 const _on = window.onNative;
-window.onNative = function (type, d) { if (type === 'layout') cellDp = { w: d.w, h: d.h }; return _on(type, d); };
+window.onNative = function (type, d) { if (type === 'layout' && d.w > 0 && d.h > 0) { cellDp = { w: d.w, h: d.h }; if (!S.posRef) { S.posRef = cellDp; save(); } else if (posOn) drawMarkers(); } return _on(type, d); };
 
 function onUpdateInfo(d) {
   const el = $('#uOut');

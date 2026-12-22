@@ -209,11 +209,12 @@ class Overlay(val svc: GridService) {
         root.setOnApplyWindowInsetsListener { _, ins ->
             val t: Int; val b: Int
             if (android.os.Build.VERSION.SDK_INT >= 30) {
-                val i = ins.getInsets(android.view.WindowInsets.Type.systemBars()); t = i.top; b = i.bottom
+                // 用「不管現在有沒有顯示」的大小：按鍵列一下出現一下消失時，格子才不會跟著跳
+                val i = ins.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars()); t = i.top; b = i.bottom
             } else {
                 @Suppress("DEPRECATION") run { t = ins.systemWindowInsetTop; b = ins.systemWindowInsetBottom }
             }
-            if (t > 0 || b > 0) { insetTop = t; insetBottom = b; applyPadding(); updateCtl() }
+            if ((t > 0 || b > 0) && (t != insetTop || b != insetBottom)) { insetTop = t; insetBottom = b; applyPadding(); updateCtl() }
             ins
         }
         applyPadding()
@@ -364,6 +365,8 @@ class Overlay(val svc: GridService) {
 
     /** 轉橫、轉直時重新蓋滿整個螢幕 */
     fun onRotate() { if (!mini) applyMode() }
+
+    fun isLocked() = locked
 
     /** 跑自動點擊時鎖住格子：手碰到也不會干擾（暫停／介入時解開） */
     fun lock(on: Boolean) {

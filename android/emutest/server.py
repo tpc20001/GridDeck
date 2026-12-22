@@ -9,7 +9,7 @@ c.addEventListener('pointerdown',e=>{if(e.clientX<innerWidth*.12&&e.clientY>inne
 function d(t){f++;x.fillStyle='hsl('+(ID%360)+' 60% 30%)';x.fillRect(0,0,c.width,c.height);
 x.fillStyle='#fff';x.font='48px sans-serif';x.fillText('ID '+ID+' hits '+n,20,c.height/2);
 x.beginPath();x.arc(c.width/2+Math.sin(t/400)*100,c.height*.7,20,0,7);x.fill();if(last.x){x.fillStyle='red';x.fillRect(last.x-8,last.y-8,16,16)}}
-setInterval(()=>requestAnimationFrame(d),200);let pf=0;setInterval(()=>{send({hits:n,fps:(f-pf)/5,w:innerWidth,h:innerHeight,last,ua:navigator.userAgent.slice(0,60)});pf=f},5000);
+setInterval(()=>requestAnimationFrame(d),500);let pf=0;setInterval(()=>{send({hits:n,fps:(f-pf)/5,w:innerWidth,h:innerHeight,last,ua:navigator.userAgent.slice(0,60)});pf=f},5000);
 </script>"""
 class H(http.server.BaseHTTPRequestHandler):
     def cid(self):

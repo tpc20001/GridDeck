@@ -117,7 +117,7 @@ class GridService : Service() {
     @Deprecated("Deprecated in Java")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (started && level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+        if (started && level in ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW..ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
             Lg.w("系統記憶體偏低（等級 $level）")
             bridge.emit("lowmem", JSONObject().put("level", level))
         }

@@ -12,12 +12,13 @@ import android.os.Message
 import android.os.Messenger
 import org.json.JSONObject
 
-/** 12 個格子程序輪流用；剛收掉的那個晚一點才再用（讓它先關乾淨） */
+/** 16 個格子程序輪流用；剛收掉的那個晚一點才再用（讓它先關乾淨） */
 object HostPool {
     private val classes: Array<Class<out CellHostService>> = arrayOf(
         CellHost0::class.java, CellHost1::class.java, CellHost2::class.java, CellHost3::class.java,
         CellHost4::class.java, CellHost5::class.java, CellHost6::class.java, CellHost7::class.java,
-        CellHost8::class.java, CellHost9::class.java, CellHost10::class.java, CellHost11::class.java)
+        CellHost8::class.java, CellHost9::class.java, CellHost10::class.java, CellHost11::class.java,
+        CellHost12::class.java, CellHost13::class.java, CellHost14::class.java, CellHost15::class.java)
     private val used = BooleanArray(classes.size)
     private val freedAt = LongArray(classes.size)
 
@@ -71,11 +72,18 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
     fun touch(action: Int, x: Float, y: Float, down: Long) =
         send(CellHostService.TOUCH) { putInt("action", action); putFloat("x", x); putFloat("y", y); putLong("down", down) }
 
-    fun layout(x: Int, y: Int, w: Int, h: Int, scale: Float, visible: Boolean, focusable: Boolean, touchable: Boolean) =
+    private var lastLayout = ""
+
+    /** 位置、大小沒變就不要重送：每送一次，那一格的視窗就會重排一次（閃爍的來源之一） */
+    fun layout(x: Int, y: Int, w: Int, h: Int, scale: Float, visible: Boolean, focusable: Boolean, touchable: Boolean) {
+        val key = "$x,$y,$w,$h,$scale,$visible,$focusable,$touchable"
+        if (key == lastLayout || idx < 0) return
+        lastLayout = key
         send(CellHostService.LAYOUT) {
             putInt("x", x); putInt("y", y); putInt("w", w); putInt("h", h); putFloat("scale", scale)
             putBoolean("visible", visible); putBoolean("focusable", focusable); putBoolean("touchable", touchable)
         }
+    }
 
     fun eval(cb: (String) -> Unit) {
         val id = "e" + System.nanoTime()
@@ -130,7 +138,7 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
             CellHostService.R_MENU -> cell.menu()
             CellHostService.R_BACK -> cell.backKey()
             CellHostService.R_NOBACK -> cell.noBack()
-            CellHostService.R_WIN -> { windowUp = true; cell.windowUp() }
+            CellHostService.R_WIN -> { if (!windowUp) lastLayout = ""; windowUp = true; cell.windowUp() }
             CellHostService.R_MARKER -> cell.markerMoved(b.getInt("i"), b.getDouble("dx"), b.getDouble("dy"))
             CellHostService.R_EVAL -> evalCbs.remove(b.getString("id") ?: "")?.invoke(b.getString("text") ?: "")
             CellHostService.R_GONE -> { if (alive) cell.onRemoteGone() }

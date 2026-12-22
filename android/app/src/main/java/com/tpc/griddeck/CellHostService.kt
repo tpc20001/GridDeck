@@ -258,6 +258,9 @@ open class CellHostService : Service() {
         if (w <= 0 || h <= 0) return
         if (w != curW || h != curH) {
             curW = w; curH = h
+            // 格子小（一次排很多格）時，編號和 COUNT 也跟著小，才不會擋住遊戲
+            val ts = when { w / density < 230 -> 15f; w / density < 330 -> 19f; else -> 26f }
+            labelView.textSize = ts; countText.textSize = ts
             content.layoutParams = (content.layoutParams as FrameLayout.LayoutParams).apply { width = w; height = h }
         }
         curScale = scale
@@ -379,3 +382,7 @@ class CellHost8 : CellHostService()
 class CellHost9 : CellHostService()
 class CellHost10 : CellHostService()
 class CellHost11 : CellHostService()
+class CellHost12 : CellHostService()
+class CellHost13 : CellHostService()
+class CellHost14 : CellHostService()
+class CellHost15 : CellHostService()

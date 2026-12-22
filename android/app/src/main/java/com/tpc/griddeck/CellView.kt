@@ -38,7 +38,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     /** Firefox 核心：跑在這一格自己的程序裡（每格一個獨立的 Firefox） */
     var remote: RemoteCell? = null; private set
     /** 這格有沒有開著網頁（不管用哪個核心） */
-    val live get() = web != null || remote?.alive == true
+    val live get() = web != null || remote != null
     var profile = ""; private set
     var url = ""; private set
     var ready = false; private set
@@ -147,11 +147,20 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
             // 每格一個獨立的 Firefox（自己的程序、自己的帳號資料夾）
             val r = RemoteCell(this, ov.svc)
             remote = r
-            r.open(prof, u, desk, label, taps)
-            if (zoom != 1f) r.zoom(zoom)
+            // 一次開很多格時一格一格開：同時啟動好幾個 Firefox 會瞬間吃光記憶體和 CPU
+            val now = SystemClock.uptimeMillis()
+            val wait = (nextOpenAt - now).coerceAtLeast(0)
+            nextOpenAt = now + wait + 700
+            postDelayed({
+                if (remote === r) {
+                    r.open(profile, url, desktop, label, taps)
+                    if (zoom != 1f) r.zoom(zoom)
+                    if (ov.isLocked()) r.lock(true)
+                    syncRemote()
+                }
+            }, wait)
             placeholder.visibility = View.VISIBLE
             placeholder.text = if (label.isBlank()) "載入中…" else "$label\n載入中…"
-            post { syncRemote() }
             Lg.w("[$slot] 開啟（帳號 $prof，Firefox 核心，自己的程序）")
             return
         }
@@ -216,13 +225,29 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     fun markerMoved(i: Int, dx: Double, dy: Double) {
         ov.svc.bridge.emit("marker", JSONObject().put("slot", slot).put("i", i).put("dx", dx).put("dy", dy))
     }
-    /** 格子程序意外結束：1.5 秒後用同一個帳號重開 */
+    private var goneTimes = ArrayList<Long>()
+
+    /** 格子程序意外結束：等一下用同一個帳號重開；一直被收掉就越等越久，最後停下來（不要一直閃） */
     fun onRemoteGone() {
         val p = profile; val u = url
         val r = remote ?: return
         remote = null; ready = false
         try { r.close() } catch (_: Exception) { }
-        postDelayed({ if (remote == null && web == null) { open(p, u, desktop); ov.svc.bridge.emit("crash", JSONObject().put("slot", slot)) } }, 1500)
+        val now = SystemClock.uptimeMillis()
+        goneTimes.removeAll { now - it > 180_000 }
+        goneTimes.add(now)
+        val n = goneTimes.size
+        setStatus(3)
+        placeholder.visibility = View.VISIBLE
+        if (n >= 4) {
+            Lg.w("[$slot] 3 分鐘內被關掉 $n 次，先不重開")
+            placeholder.text = "$label\n開不起來（平板記憶體可能不夠）\n點這裡 → 開啟，再試一次"
+            goneTimes.clear()
+            ov.svc.bridge.emit("gaveup", JSONObject().put("slot", slot))
+            return
+        }
+        placeholder.text = "$label\n被系統關掉了，等一下重開…"
+        postDelayed({ if (remote == null && web == null && profile == p) { open(p, u, desktop); ov.svc.bridge.emit("crash", JSONObject().put("slot", slot)) } }, longArrayOf(1500, 6000, 20000)[(n - 1).coerceIn(0, 2)])
     }
 
     /** 把這一格的位置、大小告訴格子程序（它的小懸浮視窗要剛好蓋在這一格上） */
@@ -368,6 +393,8 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
     fun hideMarkers() { markerLayer.clear(); remote?.hideMarkers() }
 
     companion object {
+        private var nextOpenAt = 0L
+
         /** 電腦版網頁（跟 Chrome 的「要求電腦版網站」一樣），網頁才不會一直叫你下載 App */
         const val DESKTOP_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
