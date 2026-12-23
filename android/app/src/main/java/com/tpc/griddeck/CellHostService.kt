@@ -103,6 +103,7 @@ open class CellHostService : Service() {
         if (m.replyTo != null) reply = m.replyTo
         val b = m.data
         when (m.what) {
+            AUTOPLAY -> { val on = b.getBoolean("on", true); GeckoPage.autoplay = on; runtime?.let { GeckoPage.applyAutoplay(it, on, ::log) } }
             OPEN -> open(b.getString("profile") ?: "", b.getString("url") ?: "", b.getBoolean("desktop", true), b.getString("tag") ?: "?")
             NAV -> { url = b.getString("url") ?: ""; if (url.isNotBlank()) { setStatus(1); page?.load(url) } }
             RELOAD -> page?.reload()
@@ -148,6 +149,7 @@ open class CellHostService : Service() {
         } else if (runtimeProfile != profile) {
             log("帳號不同，這個程序要重開"); send(R_GONE); quit(); return
         }
+        GeckoPage.applyAutoplay(runtime!!, GeckoPage.autoplay, ::log)
         buildWindow()
         send(R_WIN)
         page?.close(); holder.removeAllViews()
@@ -361,7 +363,7 @@ open class CellHostService : Service() {
 
     companion object {
         const val OPEN = 1; const val NAV = 2; const val RELOAD = 3; const val LAYOUT = 4; const val LABEL = 5; const val COUNT = 6
-        const val TOUCH = 7; const val MARKERS = 8; const val HIDE_MARKERS = 9; const val LOCK = 10; const val EVAL = 11; const val QUIT = 12; const val ZOOM = 13; const val BACK = 14
+        const val TOUCH = 7; const val MARKERS = 8; const val HIDE_MARKERS = 9; const val LOCK = 10; const val EVAL = 11; const val QUIT = 12; const val ZOOM = 13; const val BACK = 14; const val AUTOPLAY = 15
         const val R_NOBACK = 120; const val R_WIN = 121
         const val BASE_WIDTH = 980f
         const val R_START = 101; const val R_PAGE = 102; const val R_ACT = 103; const val R_MENU = 104; const val R_BACK = 105

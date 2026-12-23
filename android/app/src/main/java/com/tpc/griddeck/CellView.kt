@@ -189,6 +189,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         val r = remote; val w = web
         if (r != null) r.back() else if (w != null && w.canGoBack()) w.goBack() else noBack()
     }
+    fun setAutoplay(on: Boolean) { remote?.autoplay(on); web?.settings?.mediaPlaybackRequiresUserGesture = !on }
     fun noBack() = ov.svc.bridge.emit("noback", JSONObject().put("slot", slot))
     fun windowUp() { ov.cellWindowUp(); syncRemote() }
 
@@ -283,7 +284,7 @@ class CellView(private val ov: Overlay, val slot: Int) : FrameLayout(ov.svc) {
         s.domStorageEnabled = true
         @Suppress("DEPRECATION")
         s.databaseEnabled = true
-        s.mediaPlaybackRequiresUserGesture = false
+        s.mediaPlaybackRequiresUserGesture = !RemoteCell.autoplayOn
         s.setSupportMultipleWindows(true)
         s.javaScriptCanOpenWindowsAutomatically = true
         s.useWideViewPort = true

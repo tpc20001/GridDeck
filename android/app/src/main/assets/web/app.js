@@ -5,7 +5,7 @@
 
 // ============================================================ 原生橋（在電腦瀏覽器打開時用假的，方便測試畫面）
 // 原生物件不能直接改它的方法，所以包一層：每個方法都轉呼叫原生；沒有原生（在電腦瀏覽器打開）就用假的
-const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','engine','windowOpts','zoom','open','close','navigate','reload','back','label','count','mute',
+const METHODS = ['info','memory','perms','layout','focus','mini','expand','bar','lock','autoplay','engine','windowOpts','zoom','open','close','navigate','reload','back','label','count','mute',
   'cellInfo','evalIn','deleteAccountData','run','stop','stopAll','pause','minGap','tapOnce','markers','hideMarkers','progress','running',
   'toast','log','logs','save','load','exportFile','importFile','openSettings','autoStart','openUrl','checkUpdate','applyUpdate','installApk','reloadUi','exit'];
 const FAKE = {
@@ -49,6 +49,7 @@ const DEF = {
   minGap: 0,           // 全場最小間隔（秒）
   refreshTaps: 2000,   // 每格點滿幾下，點完那一輪就自動重新整理（0＝不要）
   openGap: 5,          // 一鍵載入：每隔幾秒開一格
+  autoPlay: true,      // 網頁裡的影片、聲音可以自己播放
   autoOpen: false,     // 打開 App 就自動一格一格載入
   jitter: 0,           // 隨機偏移（dp）
   hourCap: 0,          // 每個帳號每小時上限（0＝不限）
@@ -768,6 +769,12 @@ const AFTER = {
   refresh: () => { const i = $('input[data-set="refreshTaps"]'); if (i) i.value = S.refreshTaps; AFTER.est(); },
   autoStart: () => N.autoStart(!!S.autoStart),
   desktop: () => toast('之後開的格子會用' + (S.desktop ? '電腦版' : '手機版') + '網頁'),
+  autoPlay: () => {
+    N.autoplay(!!S.autoPlay);
+    if (running) { toast('下次重新整理時生效'); return; }
+    toast('重新整理開著的格子…');
+    setTimeout(() => Object.keys(live).forEach(k => reloadCell(+k)), 600);   // 等設定送到每一格
+  },
   topPad: () => applyTopPad(),
   engine: () => { N.engine(S.engine); toast('之後開的格子會用' + (S.engine === 'webview' ? 'Android 內建' : 'Firefox') + '核心'); },
 };
@@ -894,6 +901,7 @@ const VIEWS = {
         <button id="pSave">🔋 省電</button><button id="pBal">⚖ 平衡</button><button id="pFast">🚀 效能</button>
       </div>
       <div class="hint">省電：省記憶體模式＋跑完讓螢幕可以關。平衡：省記憶體模式＋跑的時候螢幕不關。效能：全部格子都開著（切換最快，最吃記憶體）。</div>
+      ${sw('autoPlay', '🎬 影片自動播放', '關掉：網頁裡的影片會停著，要你自己按才播，比較省記憶體和電。如果遊戲跟著停住不動，再打開就好。', 'autoPlay')}
       ${sw('keepScreen', '跑的時候螢幕不關', '螢幕關掉時，有些遊戲會停住不動，建議打開')}
       <div class="grid2">${num('topPad', '主控列再往下移（dp，空白＝自動）', 1, 'topPad')}</div>
       <div class="hint">按上面的按鈕常常按到平板的狀態列（時間、電量）時，把這個數字加大。</div>
@@ -1161,6 +1169,7 @@ function applyTopPad() {
 function boot() {
   applyTopPad();
   N.engine(S.engine || 'gecko');
+  N.autoplay(S.autoPlay !== false);
   applyLayout(!!S.autoOpen);
   refreshBar();
   refreshMem();

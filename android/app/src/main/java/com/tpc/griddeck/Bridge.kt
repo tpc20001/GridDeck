@@ -79,6 +79,8 @@ class Bridge(private val svc: GridService) {
     @JavascriptInterface fun mini(on: Boolean) = ui { ov.setMini(on) }
     @JavascriptInterface fun expand(on: Boolean) = ui { ov.expand(on) }
     @JavascriptInterface fun bar(dp: Int) = ui { ov.setBar(dp) }
+    /** 影片自動播放 */
+    @JavascriptInterface fun autoplay(on: Boolean) = ui { ov.autoplay(on) }
     @JavascriptInterface fun lock(on: Boolean) = ui { ov.lock(on) }
     /** 外觀設定（上下留白、底色），讓之後的外觀調整可以熱更新 */
     @JavascriptInterface fun windowOpts(json: String) = ui { ov.windowOpts(JSONObject(json)) }

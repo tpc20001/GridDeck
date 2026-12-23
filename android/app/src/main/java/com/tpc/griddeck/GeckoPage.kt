@@ -3,6 +3,7 @@ package com.tpc.griddeck
 import android.content.Context
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoPreferenceController
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoSessionSettings
@@ -22,6 +23,27 @@ class GeckoPage(
     private val desktop: Boolean,
     private val isPopup: Boolean = false,
 ) {
+    companion object {
+        /** 影片自動播放（設定裡的開關；每個格子程序各自一份） */
+        @Volatile var autoplay = true
+
+        private fun isAutoplay(p: GeckoSession.PermissionDelegate.ContentPermission) =
+            p.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE ||
+                p.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE
+
+        /** 換設定：Firefox 會記住每個網站以前的答案，所以記住的也要一起改。重新整理後生效 */
+        fun applyAutoplay(rt: GeckoRuntime, on: Boolean, log: (String) -> Unit) {
+            autoplay = on
+            val br = GeckoPreferenceController.PREF_BRANCH_DEFAULT
+            val fail = { e: Throwable? -> log("自動播放設定失敗：${e?.message}") }
+            GeckoPreferenceController.setGeckoPref("media.autoplay.default", if (on) 0 else 5, br).accept({ }, { fail(it) })
+            // 關掉時：只有真的用手點影片才播，自動點擊點到別的地方不會讓它自己播起來
+            GeckoPreferenceController.setGeckoPref("media.autoplay.blocking_policy", if (on) 0 else 2, br).accept({ }, { fail(it) })
+            val v = if (on) GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY
+            rt.storageController.allPermissions.accept({ list -> list?.filter { isAutoplay(it) }?.forEach { rt.storageController.setPermission(it, v) } }, { fail(it) })
+        }
+    }
+
     interface Host {
         fun onPageStart()
         fun onPageStop(ok: Boolean)
@@ -64,11 +86,10 @@ class GeckoPage(
             override fun onPageStop(s: GeckoSession, success: Boolean) { keepAwake(); if (!isPopup) host.onPageStop(success) }
             override fun onProgressChange(s: GeckoSession, progress: Int) { if (!isPopup) host.onActivity() }
         }
-        // 影片、遊戲聲音可以自動播放（預設會被擋，畫面就停在暫停）；其他權限（位置、相機、通知）照樣拒絕
+        // 影片、聲音能不能自動播放看設定（autoplay）；其他權限（位置、相機、通知）照樣拒絕
         session.permissionDelegate = object : GeckoSession.PermissionDelegate {
             override fun onContentPermissionRequest(s: GeckoSession, perm: GeckoSession.PermissionDelegate.ContentPermission): GeckoResult<Int>? {
-                val ok = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE ||
-                    perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE
+                val ok = autoplay && isAutoplay(perm)
                 return GeckoResult.fromValue(if (ok) GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY)
             }
         }

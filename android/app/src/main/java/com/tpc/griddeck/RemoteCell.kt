@@ -48,6 +48,8 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
 
     private val inbox = Messenger(Handler(Looper.getMainLooper()) { m -> try { onReply(m) } catch (e: Exception) { Lg.w("格子回報錯誤：${e.message}") }; true })
 
+    companion object { /** 影片自動播放（設定） */ var autoplayOn = true }
+
     fun open(profile: String, url: String, desktop: Boolean, label: String, count: Int) {
         if (idx < 0) {
             idx = HostPool.acquire()
@@ -56,6 +58,7 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
             if (!bound) { Lg.w("[${cell.slot}] 開不了格子程序"); HostPool.release(idx); idx = -1; return }
         }
         alive = true
+        autoplay(autoplayOn)   // 要在開網頁之前
         send(CellHostService.OPEN) { putString("profile", profile); putString("url", url); putBoolean("desktop", desktop); putString("tag", "${cell.slot + 1}") }
         label(label); count(count)
     }
@@ -63,6 +66,7 @@ class RemoteCell(private val cell: CellView, private val ctx: Context) : Service
     fun nav(url: String) = send(CellHostService.NAV) { putString("url", url) }
     fun reload() = send(CellHostService.RELOAD)
     fun back() = send(CellHostService.BACK)
+    fun autoplay(on: Boolean) = send(CellHostService.AUTOPLAY) { putBoolean("on", on) }
     fun label(t: String) = send(CellHostService.LABEL) { putString("text", t) }
     fun count(n: Int) = send(CellHostService.COUNT) { putInt("n", n) }
     fun lock(on: Boolean) = send(CellHostService.LOCK) { putBoolean("on", on) }

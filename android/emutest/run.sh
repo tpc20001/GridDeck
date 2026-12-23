@@ -10,12 +10,12 @@ adb shell appops set $P SYSTEM_ALERT_WINDOW allow
 adb shell dumpsys deviceidle whitelist +$P
 D=/data/data/$P/files/data
 putstate() { # mode cycles zooms
-python3 - "$1" "$2" "$3" "$4" "${5:-2}" "${6:-2}" "${7:-100}" > st.json <<'PY'
+python3 - "$1" "$2" "$3" "$4" "${5:-2}" "${6:-2}" "${7:-100}" "${8:-1}" > st.json <<'PY'
 import json,sys
 acc=[{"id":f"{i:03}","label":f"{i:03}","profile":f"acc{i:03}","count":0,"on":True,"url":"","hour":{"h":"","n":0}} for i in range(1,int(sys.argv[5])*int(sys.argv[6])+1)]
 print(json.dumps({"v":2,"layout":{"cols":int(sys.argv[5]),"rows":int(sys.argv[6]),"gap":2},"accounts":acc,"url":"http://10.0.2.2:8000/","urls":[],"desktop":True,"engine":"gecko",
  "steps":[{"name":"t","mode":"repeat","dx":100,"dy":100,"dx2":0,"dy2":0,"count":int(sys.argv[7]) if len(sys.argv)>7 else 100,"interval":0.08,"hold":1,"pre":0,"post":0,"enabled":True}],
- "mode":sys.argv[1],"rounds":1,"cycles":int(sys.argv[2]),"switchGap":1,"settle":2,"shuffle":True,"autoRotate":True,"memSave":False,"refreshTaps":30,"autoOpen":True,"openGap":1,"batch":0,
+ "mode":sys.argv[1],"rounds":1,"cycles":int(sys.argv[2]),"switchGap":1,"settle":2,"shuffle":True,"autoRotate":True,"memSave":False,"refreshTaps":0,"autoPlay":sys.argv[8]!="0","autoOpen":True,"openGap":1,"batch":0,
  "autoResume":sys.argv[4]=="1","wasRunning":sys.argv[4]=="1","keepScreen":True,"lockGrid":True,"zooms":json.loads(sys.argv[3])}))
 PY
 adb shell mkdir -p $D; adb push st.json $D/state >/dev/null
@@ -40,9 +40,16 @@ stack() { for i in $(adb shell pidof $P); do adb shell debuggerd -b $i > stk.txt
 tap() { adb shell input tap $1 $2; sleep ${3:-2}; }
 ev() { adb shell input motionevent $1 $2 $3; }
 adb shell settings put secure show_ime_with_hard_keyboard 1
-echo "##### 三格、每輪 20 下、滿 30 下重新整理"
-putstate turn 5 '{}' 0 3 1 20; start; sleep 40; shot open
-tap 133 50 150; shot run
+vid() { echo "@@ $1"; tail -8 $O/server.log | grep -o "EV [0-9]* .*\"hits\":[0-9]*" ; }
+echo "##### 1 自動播放開"
+putstate all 1 '{}' 0 2 1 30 1; start; sleep 45; vid "開：應該 PLAYING"
+echo "##### 2 用畫面上的開關關掉（會自己重新整理）"
+tap 794 50 5; tap 567 171 4; shot perf
+stopapp; putstate all 1 '{}' 0 2 1 30 0; start; sleep 45; vid "關：應該 PAUSED"
+tap 133 50 30; vid "關、點完 30 下：還是 PAUSED"; shot run
+tap 620 745 12; vid "用手點第一格右下角的播放：第一格 PLAYING"
+echo "##### 3 再打開"
+stopapp; putstate all 1 '{}' 0 2 1 30 1; start; sleep 45; vid "再開：應該 PLAYING"
 info end 80
 echo "##### 結束原因"; adb shell dumpsys activity exit-info $P | grep -E "reason=|process=|description" | head -60
 adb logcat -d > $O/logcat.txt

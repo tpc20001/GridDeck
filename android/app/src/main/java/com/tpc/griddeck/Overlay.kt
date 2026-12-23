@@ -368,6 +368,12 @@ class Overlay(val svc: GridService) {
 
     fun isLocked() = locked
 
+    /** 影片自動播放開關：重新整理後生效 */
+    fun autoplay(on: Boolean) {
+        RemoteCell.autoplayOn = on
+        cells.values.forEach { it.setAutoplay(on) }
+    }
+
     /** 跑自動點擊時鎖住格子：手碰到也不會干擾（暫停／介入時解開） */
     fun lock(on: Boolean) {
         locked = on
