@@ -46,7 +46,26 @@ class Overlay(val svc: GridService) {
 
     /** 每格的 Firefox 小視窗要不要露出來：設定、對話框是疊在最上面的懸浮窗，格子照樣看得到；只有 Android 內建核心的彈出視窗要藏 */
     fun remoteVisible() = attached && popupHost.visibility != View.VISIBLE
-    fun scaleNow() = if (mini) miniScale else 1f
+    fun scaleNow() = if (mini) miniNow() else 1f
+
+    /** 迷你浮窗現在的縮放：螢幕轉直向變窄時，太大就自動縮到放得下（等比例，不影響點擊位置） */
+    private fun miniNow(): Float {
+        if (fullW <= 0 || fullH <= 0) return miniScale
+        val (sw, sh) = fullScreenSize()
+        return minOf(miniScale, sw.toFloat() / fullW, (sh - dp(miniBarDp)).toFloat() * 0.9f / fullH)
+    }
+
+    // 橫向、直向各記一個位置，轉來轉去都回到原來的地方
+    private fun miniKey(k: String): String { val (sw, sh) = fullScreenSize(); return if (sw >= sh) k else k + "P" }
+    private fun loadMiniPos() {
+        lp.x = App.prefs().getInt(miniKey("miniX"), dp(24)); lp.y = App.prefs().getInt(miniKey("miniY"), dp(120))
+    }
+    /** 不讓小窗跑到螢幕外面 */
+    private fun clampMini() {
+        val (sw, sh) = fullScreenSize()
+        lp.x = lp.x.coerceIn(0, (sw - lp.width).coerceAtLeast(0))
+        lp.y = lp.y.coerceIn(0, (sh - lp.height).coerceAtLeast(0))
+    }
     fun syncRemotes() { grid.post { cells.values.forEach { it.syncRemote() } } }
 
     /** 返回鍵＝回到上一個畫面：關彈出視窗 → 關設定／對話框 → 取消放大 → 最後問你要縮成迷你還是結束 */
@@ -297,14 +316,14 @@ class Overlay(val svc: GridService) {
                     lp.x = ox + (e.rawX - sx).toInt(); lp.y = oy + (e.rawY - sy).toInt()
                     update()
                 }
-                MotionEvent.ACTION_UP -> App.prefs().edit().putInt("miniX", lp.x).putInt("miniY", lp.y).apply()
+                MotionEvent.ACTION_UP -> { clampMini(); update(); App.prefs().edit().putInt(miniKey("miniX"), lp.x).putInt(miniKey("miniY"), lp.y).apply() }
             }
             true
         }
     }
 
     private fun resizeMini(d: Float) {
-        miniScale = (miniScale + d).coerceIn(0.15f, 0.8f)
+        miniScale = (miniNow() + d).coerceIn(0.15f, 0.8f)
         App.prefs().edit().putFloat("miniScale", miniScale).apply()
         applyMode()
     }
@@ -313,7 +332,7 @@ class Overlay(val svc: GridService) {
         if (on == mini) return
         if (on && (fullW <= 0 || fullH <= 0)) { fullW = grid.width; fullH = grid.height }
         mini = on
-        if (on) { lp.x = App.prefs().getInt("miniX", dp(24)); lp.y = App.prefs().getInt("miniY", dp(120)) }
+        if (on) loadMiniPos()
         applyMode()
         svc.bridge.emit("mini", JSONObject().put("on", on))
     }
@@ -325,9 +344,11 @@ class Overlay(val svc: GridService) {
             shield.visibility = View.VISIBLE
             glp.width = fullW; glp.height = fullH; glp.topMargin = dp(miniBarDp)
             grid.pivotX = 0f; grid.pivotY = 0f
-            grid.scaleX = miniScale; grid.scaleY = miniScale
-            lp.width = (fullW * miniScale).toInt().coerceAtLeast(dp(220))
-            lp.height = (fullH * miniScale).toInt() + dp(miniBarDp)
+            val k = miniNow()
+            grid.scaleX = k; grid.scaleY = k
+            lp.width = (fullW * k).toInt().coerceAtLeast(dp(220))
+            lp.height = (fullH * k).toInt() + dp(miniBarDp)
+            clampMini()
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             root.clipToOutline = true
         } else {
@@ -364,7 +385,7 @@ class Overlay(val svc: GridService) {
     }
 
     /** 轉橫、轉直時重新蓋滿整個螢幕 */
-    fun onRotate() { if (!mini) applyMode() }
+    fun onRotate() { if (mini) loadMiniPos(); applyMode() }
 
     fun isLocked() = locked
 

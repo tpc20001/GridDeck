@@ -41,15 +41,17 @@ tap() { adb shell input tap $1 $2; sleep ${3:-2}; }
 ev() { adb shell input motionevent $1 $2 $3; }
 adb shell settings put secure show_ime_with_hard_keyboard 1
 vid() { echo "@@ $1"; tail -8 $O/server.log | grep -o "EV [0-9]* .*\"hits\":[0-9]*" ; }
-echo "##### 1 自動播放開"
-putstate all 1 '{}' 0 2 1 30 1; start; sleep 45; vid "開：應該 PLAYING"
-echo "##### 2 用畫面上的開關關掉（會自己重新整理）"
+echo "##### 1 影片關：用手點還能播"
+putstate all 1 '{}' 0 2 1 30 0; start; sleep 45; tap 30 300 1; tap 620 745 12; vid "用手點第一格右下角的播放：第一格 PLAYING"
 tap 794 50 5; tap 567 171 4; shot perf
-stopapp; putstate all 1 '{}' 0 2 1 30 0; start; sleep 45; vid "關：應該 PAUSED"
-tap 133 50 30; vid "關、點完 30 下：還是 PAUSED"; shot run
-tap 620 745 12; vid "用手點第一格右下角的播放：第一格 PLAYING"
-echo "##### 3 再打開"
-stopapp; putstate all 1 '{}' 0 2 1 30 1; start; sleep 45; vid "再開：應該 PLAYING"
+echo "##### 2 小窗轉直向"
+stopapp; adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
+putstate all 3 '{}' 0 2 1 100 0; start; sleep 40; tap 133 50 6; adb shell input keyevent HOME; sleep 8; shot mini0
+adb shell dumpsys window windows | grep -E "Window #.*griddeck|frame=" | grep -A1 griddeck | grep -v "^--" | head -8
+adb shell input swipe 120 145 1000 445 800; sleep 4; shot mini_right
+adb shell settings put system user_rotation 1; sleep 10; shot portrait
+vid "直向還在點"
+adb shell settings put system user_rotation 0; sleep 10; shot back; vid "轉回來"
 info end 80
 echo "##### 結束原因"; adb shell dumpsys activity exit-info $P | grep -E "reason=|process=|description" | head -60
 adb logcat -d > $O/logcat.txt
