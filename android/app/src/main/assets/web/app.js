@@ -47,6 +47,7 @@ const DEF = {
   memSave: false,      // 只載入正在點和下一個帳號
   settle: 3,           // 網頁載入好之後再等幾秒才開始點
   minGap: 0,           // 全場最小間隔（秒）
+  refreshTaps: 2000,   // 每格點滿幾下，點完那一輪就自動重新整理（0＝不要）
   openGap: 5,          // 一鍵載入：每隔幾秒開一格
   autoOpen: false,     // 打開 App 就自動一格一格載入
   jitter: 0,           // 隨機偏移（dp）
@@ -194,7 +195,7 @@ async function cellMenu(slot) {
   if (r === 'zoom') zoomMenu(slot);
   if (r === 'focus') { focused = focused === slot ? -1 : slot; N.focus(focused); $('#bUnfocus').style.display = focused >= 0 ? '' : 'none'; }
   if (r === 'back') N.back(slot);
-  if (r === 'reload') N.reload(slot);
+  if (r === 'reload') reloadCell(slot);
   if (r === 'mute') { cellMuted[slot] = !cellMuted[slot]; N.mute(slot, !!cellMuted[slot]); toast(cellMuted[slot] ? '已靜音' : '已取消靜音'); }
   if (r === 'close') { if (running && cur && slotOf(cur.a) === slot) { toast('這格正在點，先停止'); return; } closeSlot(slot); }
 }
@@ -300,7 +301,7 @@ function openAcc(a) {
   N.label(slot, a.label); N.count(slot, a.count % 100000);
   ready[slot] = false;
   N.open(slot, a.profile, urlOf(a) || 'about:blank', !!S.desktop);
-  live[slot] = a.id; refreshLoad();
+  live[slot] = a.id; sinceLoad[slot] = 0; refreshLoad();
   if (S.muted) setTimeout(() => N.mute(slot, true), 3000);
   return slot;
 }
@@ -311,16 +312,33 @@ function applyUrlAll() {
   accOfBatch(S.batch).forEach(a => {
     if (!a.on || !urlOf(a)) return;
     const slot = slotOf(a);
-    if (live[slot] === a.id) { ready[slot] = false; N.navigate(slot, urlOf(a)); }
+    if (live[slot] === a.id) { ready[slot] = false; sinceLoad[slot] = 0; N.navigate(slot, urlOf(a)); }
   });
   loadAll();
+}
+
+/**
+ * 遊戲網頁開太久會卡住：某一格點滿 S.refreshTaps 下，那一輪點完就重新整理。
+ * 趁別格在點的時候載入，輪回來時已經是新的。每格各自算，自己重新整理過就從 0 算起。
+ */
+const sinceLoad = {};
+function reloadCell(slot) { sinceLoad[slot] = 0; ready[slot] = false; N.reload(slot); }
+function refreshIfDue(a, slot, n) {
+  sinceLoad[slot] = (sinceLoad[slot] || 0) + n;
+  if (!(+S.refreshTaps > 0) || sinceLoad[slot] < +S.refreshTaps || live[slot] !== a.id || !running) return;
+  log(`${a.label} 已經點了 ${sinceLoad[slot]} 下，自動重新整理`);
+  reloadCell(slot);
 }
 
 async function ensureReady(a) {
   const slot = openAcc(a);
   if (!ready[slot]) {
     setStatus(`載入 ${a.label}…`);
-    await waitFor('page', d => d.slot === slot && d.ok, 45000);
+    if (!(await waitFor('page', d => d.slot === slot && d.ok, 45000)) && !ready[slot] && live[slot] === a.id && running) {
+      log(`${a.label} 45 秒還沒載入好，再重新整理一次`);
+      reloadCell(slot);
+      await waitFor('page', d => d.slot === slot && d.ok, 45000);
+    }
   }
   if (S.settle > 0) await sleep(S.settle);
   return slot;
@@ -401,6 +419,7 @@ async function runJob(a, slot) {
   const d = await waitFor('done', x => x.tag === tag);
   addTaps(a, d ? d.taps : 0);
   log(`${a.label}（第 ${slot + 1} 格）送出 ${d ? d.taps : 0} 下`);
+  refreshIfDue(a, slot, d ? d.taps : 0);
   return d;
 }
 let jobSeq = 0;
@@ -847,7 +866,7 @@ const VIEWS = {
       <div class="card"><div class="big num">可用 ${((m.availMB || 0) / 1024).toFixed(1)} GB ／ 共 ${((m.totalMB || 0) / 1024).toFixed(1)} GB</div>
       <div class="hint">現在開著 ${m.live || 0} 格網頁。${m.low ? '<span class="bad">系統說記憶體不夠了</span>' : ''}</div></div>
       ${sw('memSave', '省記憶體模式', '一格一輪時，只載入「正在點」和「下一個」帳號，其他格子清空；輪到前先載入好。記憶體不夠時也會自動關掉閒置的格子。', 'layout')}
-      <div class="grid2">${num('openGap', '一鍵載入：每隔幾秒開一格')}${num('settle', '網頁載入好之後再等（秒）')}${num('hourCap', '每個帳號每小時上限（0＝不限）', 1)}</div>
+      <div class="grid2">${num('openGap', '一鍵載入：每隔幾秒開一格')}${num('settle', '網頁載入好之後再等（秒）')}${num('refreshTaps', '每格點滿幾下就自動重新整理（0＝不要）', 1)}${num('hourCap', '每個帳號每小時上限（0＝不限）', 1)}</div>
       <div class="hint">每小時上限：例如遊戲每小時最多算 3000 下，填 3000，到了就跳過，全部到了就等到下一個整點再繼續。</div>
       <h3>效能</h3>
       <div class="row">
