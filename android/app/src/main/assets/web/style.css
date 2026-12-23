@@ -97,3 +97,8 @@ pre { background: #050A14; border: 1px solid var(--line); border-radius: 10px; p
 #win .toggle { padding: 6px 0; }
 #win td, #win th { padding: 4px 3px; }
 #win .seg button { height: 34px; }
+
+/* 自動重新整理：放大一點，好找好按 */
+#win .rf { border-color: var(--accent, #14B8A6); padding: 10px 12px; }
+#win .rf .t { font-size: 17px; font-weight: 700; }
+#win .rf input { width: 110px; height: 42px; font-size: 20px; font-weight: 800; text-align: center; }

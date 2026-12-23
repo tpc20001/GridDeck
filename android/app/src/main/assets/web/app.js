@@ -760,7 +760,12 @@ function bindCommon(root) {
 }
 const AFTER = {
   layout: () => { applyLayout(); refreshBar(); if (lastTab === 'urls') render('urls'); },
-  est: () => { const el = $('#est'); if (el) el.innerHTML = estHtml(); },
+  est: () => {
+    const el = $('#est'); if (el) el.innerHTML = estHtml();
+    const h = $('#rfHint'); if (h) h.textContent = refreshHint();
+    document.querySelectorAll('.seg[data-set="refreshTaps"] button').forEach(b => b.classList.toggle('on', +b.dataset.v === +S.refreshTaps));
+  },
+  refresh: () => { const i = $('input[data-set="refreshTaps"]'); if (i) i.value = S.refreshTaps; AFTER.est(); },
   autoStart: () => N.autoStart(!!S.autoStart),
   desktop: () => toast('之後開的格子會用' + (S.desktop ? '電腦版' : '手機版') + '網頁'),
   topPad: () => applyTopPad(),
@@ -773,6 +778,16 @@ const sw = (path, title, sub, after = '') =>
 const seg = (path, opts, after = '', isNum = false) =>
   `<div class="seg" data-set="${path}" ${after ? `data-after="${after}"` : ''} ${isNum ? 'data-num="1"' : ''}>${opts.map(([v, t]) => `<button data-v="${v}" class="${String(getPath(path)) === String(v) ? 'on' : ''}">${t}</button>`).join('')}</div>`;
 
+/** 照現在的設定，每格第幾圈點完會重新整理 */
+function refreshHint() {
+  const r = +S.refreshTaps || 0;
+  if (r <= 0) return '現在是關的：網頁開很久可能會卡住，要自己重新整理。';
+  const n = S.steps.filter(s => s.enabled).reduce((t, s) => t + (s.mode === 'repeat' ? Math.max(1, +s.count || 1) : 1), 0) * (+S.rounds || 0);
+  if (n <= 0) return '點完那一輪才重新整理，不會點到一半中斷。';
+  const k = Math.ceil(r / n);
+  const end = S.cycles > 0 && k > S.cycles ? `（現在只跑 ${S.cycles} 圈，還沒到就跑完了）` : '';
+  return `照現在的設定，每格輪到一次點 ${n} 下，點完第 ${k} 次（${n * k} 下）就重新整理${end}。別格照常在點，不用停下來。`;
+}
 function estHtml() {
   return `一個帳號跑一次約 <b class="num">${fmtSec(estAccount())}</b>｜全部跑完約 <b class="num">${fmtSec(estTotal())}</b>（${S.cycles > 0 ? S.cycles + ' 圈' : '一直跑'}）`;
 }
@@ -828,6 +843,12 @@ const VIEWS = {
       ${sw('shuffle', '每圈隨機順序', '每一圈每個帳號都會輪到，但順序打亂；剛跑完的不會排下一圈第一個', 'est')}
       ${sw('autoRotate', '自動換批', '這一批跑完自動換下一批（例如 7 批 × 4 格＝28 個帳號），全部輪完才算一圈', 'est')}
       <div class="card" id="est">${estHtml()}</div>
+      <h3>🔄 自動重新整理</h3>
+      <div class="card rf">
+        <div class="row"><span class="t">每格點滿</span><input type="number" inputmode="numeric" step="1" data-set="refreshTaps" data-after="est" value="${esc(S.refreshTaps)}"><span class="t">下就重新整理</span></div>
+        <div class="row">${seg('refreshTaps', [[0, '不要'], [1000, '1000'], [1800, '1800'], [2000, '2000'], [3000, '3000']], 'refresh', true)}</div>
+        <div class="hint" id="rfHint">${refreshHint()}</div>
+      </div>
       <h3>點擊步驟</h3>
       <div class="hint">隨機間隔：例如每下間隔 0.08、隨機 0.03，每一下就會在 0.05～0.11 秒之間變。</div>
       <div class="hint">位置是「離格子右下角多遠」，格子大小變了也跟著。按主控列「🎯 位置」可以直接拖圓點設定，也可以每一格各自微調（這裡的數字是四格共用的位置）。自動點擊送的是真的觸控，遊戲中間的大畫面也點得到。</div>
@@ -866,7 +887,7 @@ const VIEWS = {
       <div class="card"><div class="big num">可用 ${((m.availMB || 0) / 1024).toFixed(1)} GB ／ 共 ${((m.totalMB || 0) / 1024).toFixed(1)} GB</div>
       <div class="hint">現在開著 ${m.live || 0} 格網頁。${m.low ? '<span class="bad">系統說記憶體不夠了</span>' : ''}</div></div>
       ${sw('memSave', '省記憶體模式', '一格一輪時，只載入「正在點」和「下一個」帳號，其他格子清空；輪到前先載入好。記憶體不夠時也會自動關掉閒置的格子。', 'layout')}
-      <div class="grid2">${num('openGap', '一鍵載入：每隔幾秒開一格')}${num('settle', '網頁載入好之後再等（秒）')}${num('refreshTaps', '每格點滿幾下就自動重新整理（0＝不要）', 1)}${num('hourCap', '每個帳號每小時上限（0＝不限）', 1)}</div>
+      <div class="grid2">${num('openGap', '一鍵載入：每隔幾秒開一格')}${num('settle', '網頁載入好之後再等（秒）')}${num('hourCap', '每個帳號每小時上限（0＝不限）', 1)}</div>
       <div class="hint">每小時上限：例如遊戲每小時最多算 3000 下，填 3000，到了就跳過，全部到了就等到下一個整點再繼續。</div>
       <h3>效能</h3>
       <div class="row">
@@ -928,8 +949,8 @@ const VIEWS = {
   update() {
     return `
       <h3>版本</h3>
-      <div class="card"><div class="big">App V${esc(INFO.version)}</div>
-        <div class="hint">介面／邏輯（網頁套件）V${esc(INFO.web)}｜外殼代號 ${esc(INFO.shell)}｜${esc(INFO.model)}｜Android ${esc(INFO.android)}</div>
+      <div class="card"><div class="big">V${esc(INFO.web || INFO.version)}</div>
+        <div class="hint">外殼代號 ${esc(INFO.shell)}｜${esc(INFO.model)}｜Android ${esc(INFO.android)}</div>
         <div class="row"><button id="uCheck" class="primary">☁ 檢查更新</button></div>
         <div id="uOut" class="hint">更新會從 GitHub 下載。大部分更新只換介面和邏輯，不用重裝 App，登入也不會掉。</div></div>
       <h3>備份與匯入</h3>
