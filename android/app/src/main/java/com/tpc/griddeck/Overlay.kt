@@ -39,6 +39,20 @@ class Overlay(val svc: GridService) {
             if (e.keyCode == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) onBack(); return true }
             return super.dispatchKeyEvent(e)
         }
+
+        // 迷你小窗：就算手指按在「⏸ － ＋ ⤢」這些按鈕上，拖超過一小段就當成拖曳（不算按按鈕）。
+        // 小窗收到螢幕左邊只剩一小條時，露出來的剛好是按鈕，這樣才抓得回來。
+        private val drag by lazy { dragger() }
+        private var downX = 0f; private var downY = 0f
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+            if (!mini) return false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; drag.onTouch(this, e) }
+                MotionEvent.ACTION_MOVE -> if (Math.abs(e.rawX - downX) > dp(10) || Math.abs(e.rawY - downY) > dp(10)) return true
+            }
+            return false
+        }
+        override fun onTouchEvent(e: MotionEvent): Boolean = if (mini) drag.onTouch(this, e) else super.onTouchEvent(e)
     }
     private var popupClose: (() -> Unit)? = null
 
@@ -61,14 +75,14 @@ class Overlay(val svc: GridService) {
         lp.x = App.prefs().getInt(miniKey("miniX"), dp(24)); lp.y = App.prefs().getInt(miniKey("miniY"), dp(120))
     }
     /** 小窗可以拖到螢幕邊邊收起來，但至少留約 1 公分看得到、抓得回來（轉直向也一樣） */
-    private fun clampMini() {
-        val (sw, sh) = fullScreenSize()
-        val keep = dp(63)
-        lp.x = lp.x.coerceIn(keep - lp.width, sw - keep)
-        lp.y = lp.y.coerceIn(0, (sh - insetBottom - keep).coerceAtLeast(0))
-        // 邊邊那一條往回拖時，不要被系統當成「返回」手勢
-        if (android.os.Build.VERSION.SDK_INT >= 29)
-            root.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, lp.width, lp.height))
+    private var scrW = 0; private var scrH = 0
+    private fun clampMini(fresh: Boolean = true) {
+        if (fresh || scrW <= 0) { val s = fullScreenSize(); scrW = s.first; scrH = s.second }   // 拖的過程中不重問螢幕大小
+        val keep = dp(63)   // 63dp ≈ 1 公分
+        val left = keep - lp.width; val right = maxOf(left, scrW - keep)
+        val top = insetTop.coerceAtLeast(0); val bottom = maxOf(top, scrH - insetBottom - keep)
+        lp.x = lp.x.coerceIn(left, right)      // 左右：可以收到只剩 1 公分
+        lp.y = lp.y.coerceIn(top, bottom)      // 上面不躲到狀態列後面；下面留上面那一條（在按鍵列上方）
     }
     fun syncRemotes() { grid.post { cells.values.forEach { it.syncRemote() } } }
 
@@ -315,12 +329,16 @@ class Overlay(val svc: GridService) {
         return View.OnTouchListener { _, e ->
             if (!mini) return@OnTouchListener false
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y }
+                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; ox = lp.x; oy = lp.y; scrW = 0 }
                 MotionEvent.ACTION_MOVE -> {
                     lp.x = ox + (e.rawX - sx).toInt(); lp.y = oy + (e.rawY - sy).toInt()
+                    clampMini(false)
                     update()
                 }
-                MotionEvent.ACTION_UP -> { clampMini(); update(); App.prefs().edit().putInt(miniKey("miniX"), lp.x).putInt(miniKey("miniY"), lp.y).apply() }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    clampMini(); update()
+                    App.prefs().edit().putInt(miniKey("miniX"), lp.x).putInt(miniKey("miniY"), lp.y).apply()
+                }
             }
             true
         }
@@ -353,6 +371,9 @@ class Overlay(val svc: GridService) {
             lp.width = (fullW * k).toInt().coerceAtLeast(dp(220))
             lp.height = (fullH * k).toInt() + dp(miniBarDp)
             clampMini()
+            // 邊邊那一條往回拖時，不要被系統當成「返回」手勢
+            if (android.os.Build.VERSION.SDK_INT >= 29)
+                root.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, lp.width, lp.height))
             lp.flags = lp.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             root.clipToOutline = true
         } else {
