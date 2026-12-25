@@ -41,17 +41,19 @@ tap() { adb shell input tap $1 $2; sleep ${3:-2}; }
 ev() { adb shell input motionevent $1 $2 $3; }
 adb shell settings put secure show_ime_with_hard_keyboard 1
 vid() { echo "@@ $1"; tail -8 $O/server.log | grep -o "EV [0-9]* .*\"hits\":[0-9]*" ; }
-echo "##### 1 影片關：用手點還能播"
-putstate all 1 '{}' 0 2 1 30 0; start; sleep 45; tap 30 300 1; tap 620 745 12; vid "用手點第一格右下角的播放：第一格 PLAYING"
-tap 794 50 5; tap 567 171 4; shot perf
-echo "##### 2 小窗轉直向"
-stopapp; adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
-putstate all 3 '{}' 0 2 1 100 0; start; sleep 40; tap 133 50 6; adb shell input keyevent HOME; sleep 8; shot mini0
-adb shell dumpsys window windows | grep -E "Window #.*griddeck|frame=" | grep -A1 griddeck | grep -v "^--" | head -8
-adb shell input swipe 120 145 1000 445 800; sleep 4; shot mini_right
-adb shell settings put system user_rotation 1; sleep 10; shot portrait
-vid "直向還在點"
-adb shell settings put system user_rotation 0; sleep 10; shot back; vid "轉回來"
+vid() { echo "@@ $1"; tail -4 $O/server.log | grep -oE "EV [0-9]* |\"hits\":[0-9]*|\"fps\":[0-9.]*" | paste - - - ; }
+pos() { adb shell dumpsys window windows | grep -E "frame=" | grep "display=\[-100000" | grep -o " frame=[^ ]*" | tr '\n' ' '; echo; }
+echo "##### 1 小窗拖到邊邊"
+adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
+putstate all 20 '{}' 0 2 1 100 0; start; sleep 40; tap 133 50 6; adb shell input keyevent HOME; sleep 8; shot a_mini; pos; vid "一般"
+adb shell input swipe 120 145 900 445 800; sleep 2
+adb shell input swipe 900 445 1275 445 800; sleep 15; shot b_right; pos; vid "收到右邊 15 秒"
+adb shell settings put system user_rotation 1; sleep 10; shot c_portrait; pos
+adb shell settings put system user_rotation 0; sleep 8; shot d_back; pos
+adb shell input swipe 1235 560 800 445 800; sleep 3; shot e_pulled; pos
+adb shell input swipe 800 445 2 300 800; adb shell input swipe 200 300 2 300 800; sleep 15; shot f_left; pos; vid "收到左邊 15 秒"
+adb shell input swipe 30 420 500 300 800; adb shell input swipe 500 250 500 790 800; sleep 3; shot g_bottom; pos
+adb shell input swipe 500 720 500 300 800; sleep 3; shot h_up; pos; vid "拉回來"
 info end 80
 echo "##### 結束原因"; adb shell dumpsys activity exit-info $P | grep -E "reason=|process=|description" | head -60
 adb logcat -d > $O/logcat.txt

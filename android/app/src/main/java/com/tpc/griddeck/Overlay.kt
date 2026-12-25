@@ -60,11 +60,15 @@ class Overlay(val svc: GridService) {
     private fun loadMiniPos() {
         lp.x = App.prefs().getInt(miniKey("miniX"), dp(24)); lp.y = App.prefs().getInt(miniKey("miniY"), dp(120))
     }
-    /** 不讓小窗跑到螢幕外面 */
+    /** 小窗可以拖到螢幕邊邊收起來，但至少留約 1 公分看得到、抓得回來（轉直向也一樣） */
     private fun clampMini() {
         val (sw, sh) = fullScreenSize()
-        lp.x = lp.x.coerceIn(0, (sw - lp.width).coerceAtLeast(0))
-        lp.y = lp.y.coerceIn(0, (sh - lp.height).coerceAtLeast(0))
+        val keep = dp(63)
+        lp.x = lp.x.coerceIn(keep - lp.width, sw - keep)
+        lp.y = lp.y.coerceIn(0, (sh - insetBottom - keep).coerceAtLeast(0))
+        // 邊邊那一條往回拖時，不要被系統當成「返回」手勢
+        if (android.os.Build.VERSION.SDK_INT >= 29)
+            root.systemGestureExclusionRects = listOf(android.graphics.Rect(0, 0, lp.width, lp.height))
     }
     fun syncRemotes() { grid.post { cells.values.forEach { it.syncRemote() } } }
 
