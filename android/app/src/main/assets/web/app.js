@@ -425,11 +425,19 @@ async function runJob(a, slot) {
 }
 let jobSeq = 0;
 
-async function start() {
+/** 全部帳號的 COUNT 歸零（每小時上限、自動重新整理是另外算的，不受影響） */
+function zeroCounts() {
+  S.accounts.forEach(a => { a.count = 0; });
+  Object.keys(live).forEach(k => N.count(+k, 0));
+}
+
+/** resumed：App 重開後自動接著跑，COUNT 不歸零 */
+async function start(resumed) {
   if (running) return;
   if (!S.url && !S.accounts.some(a => a.url)) { openPanel('urls'); toast('先填遊戲網址'); return; }
   if (!S.steps.some(s => s.enabled)) { openPanel('click'); toast('先設定點擊步驟'); return; }
   if (posOn) togglePos();
+  if (!resumed) zeroCounts();
   running = true; paused = false; runId++; startedAt = Date.now(); pausedMs = 0; cur = null;
   S.wasRunning = true; saveNow();
   N.minGap(S.mode === 'deal' ? dealGap() : S.minGap);
@@ -1183,7 +1191,7 @@ function boot() {
   log(`介面啟動 V${INFO.web}`);
   if (S.autoResume && S.wasRunning) {
     toast('上次還在跑，10 秒後自動接著跑（按 ■ 取消）');
-    resumeTimer = setTimeout(() => { resumeTimer = 0; refreshBar(); if (S.wasRunning && !running) start(); }, 10000);
+    resumeTimer = setTimeout(() => { resumeTimer = 0; refreshBar(); if (S.wasRunning && !running) start(true); }, 10000);
     refreshBar();
   }
   else if (!S.url) setTimeout(() => openPanel('help'), 600);
