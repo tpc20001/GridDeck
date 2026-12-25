@@ -67,29 +67,26 @@ drag() {
   echo "  拖：從 $x,$y 到 $ex,$ey（${3:-bar}）"
   adb shell input swipe $x $y $ex $ey 900; sleep 3
 }
-echo "##### 1 小窗拖到邊邊"
+btn() { read l t r b <<< "$(rootf)"; adb shell input tap $(( r - $1 )) $(( t + 26 )); sleep 5; }   # 小窗上面那條的按鈕：離右邊多遠
+applog() { adb shell "cat /data/data/$P/files/logs/*.log" | grep -E "$1" | tail -${2:-3} | cut -c1-120; }
+echo "##### 1 小窗的按鈕"
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
-putstate all 30 '{}' 0 2 1 100 0; start; sleep 40; tap 133 50 6; adb shell input keyevent HOME; sleep 8; shot a_mini; pos 一開始; vid "一般"
-echo "--- 右邊：拖到底，應該停在 left=1217（留 63）"
-for n in 1 2 3 4; do drag 1300 150; done; pos 右邊; shot b_right; sleep 12; vid "收在右邊 12 秒"
-echo "--- 轉直向再轉回來"
-adb shell settings put system user_rotation 1; sleep 10; shot c_portrait; pos 直向
-adb shell settings put system user_rotation 0; sleep 8; pos 轉回橫向; shot d_back
-echo "--- 從右邊那一條拉回來"
-drag -500 -100; pos 拉回來; shot e_pulled
-echo "--- 左邊：拖到底，應該停在 right=63"
-for n in 1 2 3 4; do drag -1300 0 body; done; pos 左邊; shot f_left; sleep 12; vid "收在左邊 12 秒"
-echo "--- 左邊只露出按鈕：按住按鈕拖，要能拉回來，而且不能變成全螢幕"
-drag 500 60 btn; pos 從按鈕拉回來; shot g_btn
-echo "--- 按鈕本身還能按：按一下 ＋，小窗要變大"
-read l t r b <<< "$(rootf)"; adb shell input tap $(( r - 56 )) $(( t + 26 )); sleep 3; pos 按了＋; adb shell input tap $(( r - 94 + 51 )) $(( t + 26 )) ; sleep 1
-read l t r b <<< "$(rootf)"; adb shell input tap $(( r - 94 )) $(( t + 26 )); sleep 3; pos 按了－
-echo "--- 下面：拖到底，應該只留上面那一條（在按鍵列上方）"
-for n in 1 2 3; do drag 0 700; done; pos 下面; shot h_bottom; sleep 8; vid "收在下面"
-echo "--- 從下面拉回來，再試上面（不能躲到狀態列後面）"
-drag 0 -350; pos 拉回來; for n in 1 2; do drag 0 -700; done; pos 上面; shot i_top
-echo "--- 收在右邊時，把 App 關掉重開：位置要記得"
-for n in 1 2 3 4; do drag 1300 200; done; pos 右邊; adb shell "dumpsys window | grep -iE 'mStableInsets|navigation_bar.*frame|InsetsSource.*navigationBars' | head -4"
+putstate all 30 '{}' 0 2 1 100 0; start; sleep 40; tap 133 50 6; adb shell input keyevent HOME; sleep 8; pos 一開始
+btn 88; pos "按－（應該 358 寬）"
+btn 54; pos "按＋（應該 409 寬）"
+btn 54; pos "再按＋（應該 460 寬）"
+btn 88; pos "按－（應該 409 寬）"
+btn 127; vid "按了 ⏸"; applog "暫停|繼續" 2; sleep 6; vid "暫停 6 秒後（次數不該再加）"
+btn 127; sleep 8; vid "再按一次繼續（次數要再加）"; applog "暫停|繼續" 2
+echo "##### 2 收到左邊，按露出來的 ⤢ 要變回全螢幕"
+for n in 1 2 3 4; do drag -1300 0 body; done; pos 左邊; shot a_left
+btn 19; pos "按 ⤢（應該全螢幕 1280x800）"; shot b_full
+adb shell input keyevent HOME; sleep 8; pos "再縮小（應該回到左邊 right=63）"; shot c_again
+drag 500 -200 btn; pos 從按鈕拉回來
+echo "##### 3 收在右邊，把 App 關掉重開，位置要記得"
+for n in 1 2 3 4; do drag 1300 100; done; pos 右邊
+stopapp; start; sleep 40; adb shell input keyevent HOME; sleep 8; pos "重開後縮小（應該 left=1217）"; shot d_restart
+drag -400 -100; pos 拉回來; vid 最後
 info end 80
 echo "##### 結束原因"; adb shell dumpsys activity exit-info $P | grep -E "reason=|process=|description" | head -60
 adb logcat -d > $O/logcat.txt
