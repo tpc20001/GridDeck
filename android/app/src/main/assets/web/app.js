@@ -47,7 +47,7 @@ const DEF = {
   memSave: false,      // 只載入正在點和下一個帳號
   settle: 3,           // 網頁載入好之後再等幾秒才開始點
   minGap: 0,           // 全場最小間隔（秒）
-  refreshTaps: 2000,   // 每格點滿幾下，點完那一輪就自動重新整理（0＝不要）
+  refreshTaps: 2000,   // 每格點滿幾下，下次輪到它、開始點之前先重新整理（0＝不要）
   openGap: 5,          // 一鍵載入：每隔幾秒開一格
   autoPlay: true,      // 網頁裡的影片、聲音可以自己播放
   autoOpen: false,     // 打開 App 就自動一格一格載入
@@ -319,16 +319,22 @@ function applyUrlAll() {
 }
 
 /**
- * 遊戲網頁開太久會卡住：某一格點滿 S.refreshTaps 下，那一輪點完就重新整理。
- * 趁別格在點的時候載入，輪回來時已經是新的。每格各自算，自己重新整理過就從 0 算起。
+ * 遊戲網頁開太久會卡住，所以點滿 S.refreshTaps 下就要重新整理。
+ * ★ 不可以點完就重新整理：遊戲的數字是慢慢傳到伺服器的，馬上重整等於白點。
+ *   所以點完的那格留著不動，等「下次輪到它、開始點之前」才重新整理，用換帳號等的那段時間載入。
  */
-const sinceLoad = {};
+const sinceLoad = {}, lastTap = {};
+const UPLOAD_SEC = 10;   // 剛點完的格子，至少留這麼久給它傳數字，才可以重新整理
 function reloadCell(slot) { sinceLoad[slot] = 0; ready[slot] = false; N.reload(slot); }
-function refreshIfDue(a, slot, n) {
-  sinceLoad[slot] = (sinceLoad[slot] || 0) + n;
-  if (!(+S.refreshTaps > 0) || sinceLoad[slot] < +S.refreshTaps || live[slot] !== a.id || !running) return;
-  log(`${a.label} 已經點了 ${sinceLoad[slot]} 下，自動重新整理`);
-  reloadCell(slot);
+const refreshDue = (a) => { const s = slotOf(a); return +S.refreshTaps > 0 && live[s] === a.id && (sinceLoad[s] || 0) >= +S.refreshTaps; };
+/** 輪到這些帳號之前：該重新整理的先重整 */
+async function refreshBefore(list) {
+  const my = runId, due = list.filter(refreshDue);
+  if (!due.length) return;
+  const wait = Math.max(...due.map(a => Math.max(UPLOAD_SEC, +S.switchGap || 0) - (Date.now() - (lastTap[slotOf(a)] || 0)) / 1000));
+  if (wait > 0) { setStatus(`等數字傳完，${Math.ceil(wait)} 秒`); await sleep(wait); }
+  if (!running || my !== runId) return;
+  due.forEach(a => { log(`輪到 ${a.label}，已經點了 ${sinceLoad[slotOf(a)]} 下，先重新整理再點`); reloadCell(slotOf(a)); });
 }
 
 async function ensureReady(a) {
@@ -420,7 +426,7 @@ async function runJob(a, slot) {
   const d = await waitFor('done', x => x.tag === tag);
   addTaps(a, d ? d.taps : 0);
   log(`${a.label}（第 ${slot + 1} 格）送出 ${d ? d.taps : 0} 下`);
-  refreshIfDue(a, slot, d ? d.taps : 0);
+  sinceLoad[slot] = (sinceLoad[slot] || 0) + (d ? d.taps : 0); lastTap[slot] = Date.now();
   return d;
 }
 let jobSeq = 0;
@@ -494,11 +500,16 @@ async function waitCapReset(my) {
 
 /** 🔁 一格一輪：一次只有一個帳號在點；只載入「正在點」和「下一個」 */
 async function loopTurn(my) {
+  let gap = false, shown = -1;   // gap：上一個剛點完，換下一個之前要等
+  const doGap = async (t) => { gap = false; if (S.switchGap > 0) { setStatus(`${t}，等 ${S.switchGap} 秒`); await sleep(S.switchGap); } };
   for (let cyc = 1; running && my === runId && (S.cycles <= 0 || cyc <= S.cycles); cyc++) {
     let didAny = false;
     const order = batchOrder();
     for (let bi = 0; bi < order.length && running && my === runId; bi++) {
       const b = order[bi];
+      // 換批會把上一批關掉，先等它把數字傳完
+      if (gap && b !== shown) { await doGap('換下一批'); if (!running || my !== runId) break; }
+      shown = b;
       showBatch(b, !S.memSave);
       if (S.memSave) Object.keys(live).forEach(s => { if (!accOfBatch(b).some(a => a.id === live[s])) closeSlot(+s); });
       let list = activeAccounts(b);
@@ -509,17 +520,20 @@ async function loopTurn(my) {
         didAny = true;
         cur = { a, k, n: list.length, cyc, b, round: 0, step: 0, t0: Date.now() };
         updateProgress(true);
+        const re = refreshDue(a);
+        await refreshBefore([a]);
+        if (gap && running && my === runId) await doGap(re ? `換 ${a.label}，先重新整理` : `換 ${a.label}`);
+        if (!running || my !== runId) break;
         const slot = await ensureReady(a);
         if (!running || my !== runId) break;
         // 下一個帳號先載入（用這一個在點的時間來載入）；其他格子清空
         const next = list[k + 1] || (order[bi + 1] !== undefined ? activeAccounts(order[bi + 1])[0] : null);
         if (S.memSave) {
-          Object.keys(live).forEach(s => { s = +s; if (s !== slot && !(next && batchOf(next) === b && slotOf(next) === s)) closeSlot(s); });
+          Object.keys(live).forEach(s => { s = +s; if (s !== slot && !(lastRan && slotOf(lastRan) === s && live[s] === lastRan.id) && !(next && batchOf(next) === b && slotOf(next) === s)) closeSlot(s); });
           if (next && batchOf(next) === b && slotOf(next) !== slot) openAcc(next);
         }
         await runJob(a, slot);
-        lastRan = a;
-        if (running && my === runId && S.switchGap > 0) { setStatus(`換下一個帳號，等 ${S.switchGap} 秒`); await sleep(S.switchGap); }
+        lastRan = a; gap = true;
       }
     }
     if (!didAny && running && S.hourCap) { if (!(await waitCapReset(my))) return; cyc--; }
@@ -540,6 +554,8 @@ async function loopTogether(my) {
       const list = activeAccounts(b).filter(a => capLeft(a) > 0);
       if (!list.length) continue;
       cur = { a: list[0], k: 0, n: list.length, cyc, b, round: 0, step: 0, t0: Date.now(), together: true };
+      await refreshBefore(list);
+      if (!running || my !== runId) break;
       const slots = [];
       for (const a of list) slots.push(await ensureReady(a));
       if (!running || my !== runId) break;
@@ -798,10 +814,10 @@ function refreshHint() {
   const r = +S.refreshTaps || 0;
   if (r <= 0) return '現在是關的：網頁開很久可能會卡住，要自己重新整理。';
   const n = S.steps.filter(s => s.enabled).reduce((t, s) => t + (s.mode === 'repeat' ? Math.max(1, +s.count || 1) : 1), 0) * (+S.rounds || 0);
-  if (n <= 0) return '點完那一輪才重新整理，不會點到一半中斷。';
+  if (n <= 0) return '點滿之後，下次輪到它、開始點之前才重新整理。';
   const k = Math.ceil(r / n);
-  const end = S.cycles > 0 && k > S.cycles ? `（現在只跑 ${S.cycles} 圈，還沒到就跑完了）` : '';
-  return `照現在的設定，每格輪到一次點 ${n} 下，點完第 ${k} 次（${n * k} 下）就重新整理${end}。別格照常在點，不用停下來。`;
+  const end = S.cycles > 0 && k >= S.cycles ? `（現在只跑 ${S.cycles} 圈，還沒到就跑完了）` : '';
+  return `照現在的設定，每格輪到一次點 ${n} 下，點完 ${n * k} 下之後先不動，讓數字傳完；第 ${k + 1} 次輪到它時，先重新整理再點${end}。`;
 }
 function estHtml() {
   return `一個帳號跑一次約 <b class="num">${fmtSec(estAccount())}</b>｜全部跑完約 <b class="num">${fmtSec(estTotal())}</b>（${S.cycles > 0 ? S.cycles + ' 圈' : '一直跑'}）`;
@@ -861,7 +877,7 @@ const VIEWS = {
       <h3>🔄 自動重新整理</h3>
       <div class="card rf">
         <div class="row"><span class="t">每格點滿</span><input type="number" inputmode="numeric" step="1" data-set="refreshTaps" data-after="est" value="${esc(S.refreshTaps)}"><span class="t">下就重新整理</span></div>
-        <div class="row">${seg('refreshTaps', [[0, '不要'], [1000, '1000'], [1800, '1800'], [2000, '2000'], [3000, '3000']], 'refresh', true)}</div>
+        <div class="row">${seg('refreshTaps', [[0, '不要'], [1, '每次輪到都重整'], [1000, '1000'], [1800, '1800'], [2000, '2000'], [3000, '3000']], 'refresh', true)}</div>
         <div class="hint" id="rfHint">${refreshHint()}</div>
       </div>
       <h3>點擊步驟</h3>

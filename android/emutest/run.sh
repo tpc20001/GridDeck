@@ -10,12 +10,12 @@ adb shell appops set $P SYSTEM_ALERT_WINDOW allow
 adb shell dumpsys deviceidle whitelist +$P
 D=/data/data/$P/files/data
 putstate() { # mode cycles zooms
-python3 - "$1" "$2" "$3" "$4" "${5:-2}" "${6:-2}" "${7:-100}" "${8:-1}" > st.json <<'PY'
+python3 - "$1" "$2" "$3" "$4" "${5:-2}" "${6:-2}" "${7:-100}" "${8:-1}" "${9:-0}" > st.json <<'PY'
 import json,sys
 acc=[{"id":f"{i:03}","label":f"{i:03}","profile":f"acc{i:03}","count":0,"on":True,"url":"","hour":{"h":"","n":0}} for i in range(1,int(sys.argv[5])*int(sys.argv[6])+1)]
 print(json.dumps({"v":2,"layout":{"cols":int(sys.argv[5]),"rows":int(sys.argv[6]),"gap":2},"accounts":acc,"url":"http://10.0.2.2:8000/","urls":[],"desktop":True,"engine":"gecko",
  "steps":[{"name":"t","mode":"repeat","dx":100,"dy":100,"dx2":0,"dy2":0,"count":int(sys.argv[7]) if len(sys.argv)>7 else 100,"interval":0.08,"hold":1,"pre":0,"post":0,"enabled":True}],
- "mode":sys.argv[1],"rounds":1,"cycles":int(sys.argv[2]),"switchGap":1,"settle":2,"shuffle":True,"autoRotate":True,"memSave":False,"refreshTaps":0,"autoPlay":sys.argv[8]!="0","autoOpen":True,"openGap":1,"batch":0,
+ "mode":sys.argv[1],"rounds":1,"cycles":int(sys.argv[2]),"settle":2,"shuffle":True,"autoRotate":True,"memSave":False,"refreshTaps":int(sys.argv[9]),"switchGap":10,"autoPlay":sys.argv[8]!="0","autoOpen":True,"openGap":1,"batch":0,
  "autoResume":sys.argv[4]=="1","wasRunning":sys.argv[4]=="1","keepScreen":True,"lockGrid":True,"zooms":json.loads(sys.argv[3])}))
 PY
 adb shell mkdir -p $D; adb push st.json $D/state >/dev/null
@@ -69,24 +69,8 @@ drag() {
 }
 btn() { read l t r b <<< "$(rootf)"; adb shell input tap $(( r - $1 )) $(( t + 26 )); sleep 5; }   # 小窗上面那條的按鈕：離右邊多遠
 applog() { adb shell "cat /data/data/$P/files/logs/*.log" | grep -E "$1" | tail -${2:-3} | cut -c1-120; }
-echo "##### 1 小窗的按鈕"
-adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
-putstate all 30 '{}' 0 2 1 100 0; start; sleep 40; tap 133 50 6; adb shell input keyevent HOME; sleep 8; pos 一開始
-btn 88; pos "按－（應該 358 寬）"
-btn 54; pos "按＋（應該 409 寬）"
-btn 54; pos "再按＋（應該 460 寬）"
-btn 88; pos "按－（應該 409 寬）"
-btn 127; vid "按了 ⏸"; applog "暫停|繼續" 2; sleep 6; vid "暫停 6 秒後（次數不該再加）"
-btn 127; sleep 8; vid "再按一次繼續（次數要再加）"; applog "暫停|繼續" 2
-echo "##### 2 收到左邊，按露出來的 ⤢ 要變回全螢幕"
-for n in 1 2 3 4; do drag -1300 0 body; done; pos 左邊; shot a_left
-btn 19; pos "按 ⤢（應該全螢幕 1280x800）"; shot b_full
-adb shell input keyevent HOME; sleep 8; pos "再縮小（應該回到左邊 right=63）"; shot c_again
-drag 500 -200 btn; pos 從按鈕拉回來
-echo "##### 3 收在右邊，把 App 關掉重開，位置要記得"
-for n in 1 2 3 4; do drag 1300 100; done; pos 右邊
-stopapp; start; sleep 40; adb shell input keyevent HOME; sleep 8; pos "重開後縮小（應該 left=1217）"; shot d_restart
-drag -400 -100; pos 拉回來; vid 最後
+echo "##### 1 三格、每次 20 下、3 圈、每次輪到都重整、網頁慢慢傳"
+putstate turn 3 '{}' 0 3 1 20 0 1; start; sleep 45; tap 133 50 270; shot run; cat $O/up.json; echo; echo "UPLOADED（每格應該都是 60）"
 info end 80
 echo "##### 結束原因"; adb shell dumpsys activity exit-info $P | grep -E "reason=|process=|description" | head -60
 adb logcat -d > $O/logcat.txt

@@ -11,7 +11,8 @@ function d(t){f++;x.fillStyle='hsl('+(ID%360)+' 60% 30%)';x.fillRect(0,0,c.width
 x.fillStyle='#fff';x.font='48px sans-serif';x.fillText('ID '+ID+' hits '+n,20,c.height/2);
 x.beginPath();x.arc(c.width/2+Math.sin(t/400)*100,c.height*.7,20,0,7);x.fill();if(last.x){x.fillStyle='red';x.fillRect(last.x-8,last.y-8,16,16)}}
 setInterval(()=>requestAnimationFrame(d),500);let pf=0;setInterval(()=>{send({video:v.paused?'PAUSED':'PLAYING',tried:window.tr,focus:document.hasFocus(),vis:document.visibilityState,hits:n,fps:(f-pf)/5,w:innerWidth,h:innerHeight,last,ua:navigator.userAgent.slice(0,60)});pf=f},5000);
-</script>"""
+let up=0;setInterval(()=>{if(up<n){up++;fetch('/up',{method:'POST',body:'1'})}},400);</script>"""
+UP = {}   # 真的傳到伺服器的次數（網頁每 0.4 秒慢慢傳一下，模仿遊戲）
 class H(http.server.BaseHTTPRequestHandler):
     def cid(self):
         k = http.cookies.SimpleCookie(self.headers.get('Cookie', ''))
@@ -31,6 +32,8 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers(); self.wfile.write(b)
     def do_POST(self):
         i, _ = self.cid(); b = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path == '/up':
+            UP[i] = UP.get(i, 0) + 1; open('out/up.json', 'w').write(json.dumps(UP)); self.send_response(204); self.end_headers(); return
         print(time.strftime('%T'), 'EV', i, b.decode(), flush=True); self.send_response(204); self.end_headers()
     def log_message(self, *a): pass
 http.server.ThreadingHTTPServer(('0.0.0.0', 8000), H).serve_forever()
